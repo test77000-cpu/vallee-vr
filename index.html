@@ -263,7 +263,7 @@ function useBlender(G){
  const lg=G.Log.clone();lg.rotateZ(Math.PI/2);
  PL.logs.forEach(([o,r,l])=>{o.geometry=lg;o.material=solid;o.scale.set(r,l,r)});
 }
-loadGLB('assets.glb').then(useBlender).catch(e=>console.warn('Modèles Blender non chargés, formes simples gardées',e));
+loadGLB('assets.glb?v=3') // changer le numéro à chaque nouvelle version de assets.glb (évite le cache).then(useBlender).catch(e=>console.warn('Modèles Blender non chargés, formes simples gardées',e));
 
 // texture ronde pour particules
 const dot=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
