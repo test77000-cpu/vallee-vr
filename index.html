@@ -147,12 +147,21 @@ const free=(x,z,m)=>{if(Math.hypot(x,z)<4||Math.hypot(x-MOUND.x,z-MOUND.z)<7||Ma
 
 // emplacements gardés pour y mettre les modèles Blender (assets.glb)
 const PL={trees:[],rocks:[],bushes:[],old:[],logs:[],menhirs:[]};
+// densité de forêt : bosquets et lisière dense, prairies dégagées pour voir loin et circuler
+const GROVES=[[-31,9,11],[26,16,10],[-6,-40,8],[33,-8,8],[-40,-12,9],[4,31,11],[-17,30,8]];
+function treeDens(x,z){const r=Math.hypot(x,z);let d=sm(38,47,r)*.9;
+ for(const[gx,gz,gr]of GROVES)d=Math.max(d,Math.exp(-((x-gx)**2+(z-gz)**2)/(gr*gr)));
+ d=Math.max(d,.035); // quelques arbres isolés
+ // zones gardées ouvertes : départ et chemin du feu, lac, colline aux menhirs, butte
+ const open=Math.min(sm(9,15,r),sm(4,8,Math.hypot(x-FIRE.x,z-FIRE.z)),sm(LAKE.r+3,LAKE.r+8,Math.hypot(x-LAKE.x,z-LAKE.z)),
+  sm(10,15,Math.hypot(x-HILL.x,z-HILL.z)),sm(6,10,Math.hypot(x-MOUND.x,z-MOUND.z)));
+ return d*open}
 // arbres (instanciés)
-{const n=320,trunk=new T.InstancedMesh(new T.CylinderGeometry(.12,.2,1.4,6),new T.MeshLambertMaterial({color:0x6b4a32,flatShading:true}),n),
+{const n=130,trunk=new T.InstancedMesh(new T.CylinderGeometry(.12,.2,1.4,6),new T.MeshLambertMaterial({color:0x6b4a32,flatShading:true}),n),
  leafA=new T.InstancedMesh(new T.ConeGeometry(1.2,2.4,7),new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),n),
  leafB=new T.InstancedMesh(new T.ConeGeometry(.85,1.9,7),new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),n);
  const m=new T.Matrix4(),q=new T.Quaternion(),s=new T.Vector3(),v=new T.Vector3(),c=new T.Color();let k=0,tries=0;
- while(k<n&&tries++<6000){const x=(rnd()-.5)*104,z=(rnd()-.5)*104;if(Math.hypot(x,z)>BOUND+2||!free(x,z,1.8))continue;
+ while(k<n&&tries++<6000){const x=(rnd()-.5)*104,z=(rnd()-.5)*104;if(Math.hypot(x,z)>BOUND+2||rnd()>treeDens(x,z)||!free(x,z,2.6))continue;
   const y=H(x,z),sc=.8+rnd()*.9;q.setFromAxisAngle(new T.Vector3(0,1,0),rnd.last=rnd()*6);s.set(sc,sc,sc);
   m.compose(v.set(x,y+.7*sc,z),q,s);trunk.setMatrixAt(k,m);
   m.compose(v.set(x,y+2.3*sc,z),q,s);leafA.setMatrixAt(k,m);
@@ -228,9 +237,14 @@ function useBlender(G){
  const yaw=(qq,a)=>qq.setFromAxisAngle(Y0,a),Y0=new T.Vector3(0,1,0),solid=mat(),soft=mat({side:T.DoubleSide});
  PL.old.forEach(o=>scene.remove(o));
  // arbres : 2 sapins et 1 feuillu, teinte et taille variées
- const kinds=[[],[],[]];PL.trees.forEach((p,i)=>kinds[(i*7)%10<2?2:(i*3)%2].push(p));
- ['Pine1','Pine2','Oak'].forEach((n,k)=>inst(G[n],kinds[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.1,p.z);yaw(q,p.r);s.setScalar(p.s*(k==2?.85:1));
-  const h=Math.sin(p.x*12.9+p.z*78.2)*.5+.5;c.setRGB(.85+h*.3,.9+h*.2,.85+(1-h)*.15)}));
+ // espèces regroupées par zone : résineux d'un côté (et en lisière), feuillus de l'autre
+ const TREES=['Spruce1','Spruce2','ScotsPine','Oak1','Oak2','Birch'],kinds=TREES.map(()=>[]),hsh=(x,z,k)=>{const h=Math.sin(x*12.99+z*78.23+k*37.7)*43758.55;return h-Math.floor(h)};
+ PL.trees.forEach(p=>{const zone=Math.sin(p.x*.055+1.3)+Math.cos(p.z*.05-.4)*.8+(hsh(p.x,p.z,1)-.5)*.8-sm(40,48,Math.hypot(p.x,p.z))*1.5,h=hsh(p.x,p.z,2);
+  kinds[zone<0?(h<.45?0:h<.8?1:2):(h<.4?3:h<.75?4:5)].push(p)});
+ const tilt=new T.Quaternion(),ax=new T.Vector3();
+ TREES.forEach((n,k)=>inst(G[n],kinds[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.08,p.z);yaw(q,p.r);
+  const a=hsh(p.x,p.z,3)*6.28;tilt.setFromAxisAngle(ax.set(Math.cos(a),0,Math.sin(a)),(hsh(p.x,p.z,4)-.5)*.1);q.premultiply(tilt);
+  s.setScalar(p.s*(k<3?.9:1));const h=hsh(p.x,p.z,5);c.setRGB(.88+h*.24,.92+h*.14,.88+(1-h)*.14)}));
  // rochers (2 formes) et buissons
  const rk=[[],[]];PL.rocks.forEach((p,i)=>rk[i%2].push(p));
  ['Rock1','Rock2'].forEach((n,k)=>inst(G[n],rk[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.12*p.s,p.z);yaw(q,p.x*3.1+p.z);s.set(.62*p.s,.62*p.s*(1+k*.2),.62*p.s);c.setRGB(1,1,1)}));

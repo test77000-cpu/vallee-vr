@@ -24,28 +24,6 @@ def mix(a, b, t):
     return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
 
 # ---------- géométrie ----------
-def cone_tier(bm, z0, r, h, n, droop, star, twist):
-    """Étage de sapin : jupe en étoile, pointes tombantes, dessous creux."""
-    rim, mid, under = [], [], []
-    for i in range(n):
-        a = i / n * math.tau + twist
-        tip = i % 2 == 0
-        rr = r * (1 if tip else star) * (0.9 + random.random() * 0.2)
-        zz = z0 - (droop if tip else 0) + (random.random() - .5) * 0.08
-        rim.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, zz)))
-        am = a + math.pi / n
-        rm = r * 0.52 * (0.9 + random.random() * 0.2)
-        mid.append(bm.verts.new((math.cos(am) * rm, math.sin(am) * rm, z0 + h * 0.5 + (random.random() - .5) * 0.1)))
-        ru = r * 0.28
-        under.append(bm.verts.new((math.cos(a) * ru, math.sin(a) * ru, z0 + 0.22)))
-    top = bm.verts.new((random.random() * .05, random.random() * .05, z0 + h))
-    for i in range(n):
-        j = (i + 1) % n
-        bm.faces.new((rim[i], rim[j], mid[i]))
-        bm.faces.new((mid[i], rim[j], mid[j]))
-        bm.faces.new((mid[i], mid[j], top))
-        bm.faces.new((rim[j], rim[i], under[i], under[j]))
-
 def blob(bm, center, radius, sub, amp, sq=1.0, freq=1.6):
     ret = bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=radius)
     off = Vector((random.random() * 50, random.random() * 50, random.random() * 50))
@@ -67,9 +45,10 @@ def chisel(bm, cuts, keep):
         if edges:
             bmesh.ops.edgeloop_fill(bm, edges=edges)
 
-def finish(name, bm, color_fn):
+def finish(name, bm, color_fn, recalc=True):
     """Crée l'objet ; color_fn(face_center, normal, tag) -> couleur sRGB par face."""
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if recalc:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -83,55 +62,182 @@ def finish(name, bm, color_fn):
     return ob
 
 # ---------- modèles ----------
-def pine(name, tiers, seed):
-    random.seed(seed)
-    bm = bmesh.new()
-    # tronc
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.2, radius2=0.08, depth=1.8,
-                          matrix=__import__('mathutils').Matrix.Translation((0, 0, 0.9)))
-    for f in bm.faces: f.material_index = 1
-    z, r = 0.75, 1.45
-    for i in range(tiers):
-        h = 1.35 - i * 0.12
-        cone_tier(bm, z, r, h, 10, 0.28 - i * 0.04, 0.68, random.random())
-        z += h * 0.58
-        r *= 0.74
-    for f in bm.faces:
-        if f.material_index != 1: f.material_index = 0
-    dark, light = hexcol(0x2a5e35), hexcol(0x62a052)
-    bark = hexcol(0x5b3d2a)
-    top = z + 0.8
-    def col(c, n, t):
-        if t == 1: return hexcol(0x5b3d2a, .2)
-        k = max(0, min(1, c.z / top)) * .6 + max(0, n.z) * .3 + random.random() * .12
-        return mix(dark, light, k)
-    return finish(name, bm, col)
+# ---------- arbres : vraie structure de branches ----------
+def orient(f, inside):
+    """Tourne la face vers l'extérieur (loin du point `inside`)."""
+    f.normal_update()
+    if (f.calc_center_median() - inside).dot(f.normal) < 0:
+        f.normal_flip()
 
-def broadleaf(name, seed):
+def frame(d, prev=None):
+    if prev is None:
+        up = Vector((0, 0, 1)) if abs(d.z) < .9 else Vector((1, 0, 0))
+        n = d.cross(up).normalized()
+    else:
+        n = (prev - d * prev.dot(d))
+        n = n.normalized() if n.length > 1e-6 else d.cross(Vector((1, 0, 0))).normalized()
+    return n, d.cross(n)
+
+def tube(bm, pts, radii, sides, tag=1):
+    """Tube effilé le long d'une ligne brisée (tronc, branche), pointe fermée."""
+    rings, n = [], None
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        n, b = frame(d, n)
+        rings.append([bm.verts.new(p + (n * math.cos(k / sides * math.tau) + b * math.sin(k / sides * math.tau)) * radii[i]) for k in range(sides)])
+    for i in range(len(rings) - 1):
+        c = (pts[i] + pts[i + 1]) / 2
+        for k in range(sides):
+            f = bm.faces.new((rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k]))
+            f.material_index = tag
+            orient(f, c)
+    tip = bm.verts.new(pts[-1] + d * radii[-1] * 2.5)
+    for k in range(sides):
+        f = bm.faces.new((rings[-1][k], rings[-1][(k + 1) % sides], tip))
+        f.material_index = tag
+        orient(f, pts[-1])
+
+def rvec(a=1.0):
+    return Vector((random.uniform(-a, a), random.uniform(-a, a), random.uniform(-a, a)))
+
+def path(start, d, length, segs, wander, lift, droop=0.0):
+    pts, p = [start.copy()], start.copy()
+    for i in range(segs):
+        d = (d + rvec(wander) + Vector((0, 0, lift - droop * (i + 1) / segs))).normalized()
+        p = p + d * length / segs
+        pts.append(p.copy())
+    return pts, d
+
+def spread(d, angle):
+    """Direction écartée de `d` d'un angle donné, dans un azimut aléatoire."""
+    n, b = frame(d)
+    a = random.random() * math.tau
+    return (d * math.cos(angle) + (n * math.cos(a) + b * math.sin(a)) * math.sin(angle)).normalized()
+
+def leaf_clump(bm, c, r, sq, tag):
+    before = set(bm.faces)
+    blob(bm, c, r, 2, .4, sq, 1.4)
+    for f in bm.faces:
+        if f not in before:
+            f.material_index = tag
+
+def deciduous(name, seed, height, trunk_r, kids, angle, clump_r, sq, palette, bark_fn, slender=False):
+    """Feuillu : tronc qui se divise, branches qui montent, touffes de feuilles irrégulières."""
     random.seed(seed)
-    import mathutils
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.22, radius2=0.12, depth=2.2,
-                          matrix=mathutils.Matrix.Translation((0, 0, 1.1)))
-    for ang, tilt in ((0.4, .6), (2.6, .5), (4.4, .55)):
-        m = mathutils.Matrix.Translation((0, 0, 1.6)) @ mathutils.Matrix.Rotation(ang, 4, 'Z') @ mathutils.Matrix.Rotation(tilt, 4, 'Y') @ mathutils.Matrix.Translation((0, 0, .5))
-        bmesh.ops.create_cone(bm, cap_ends=False, segments=5, radius1=0.09, radius2=0.04, depth=1.0, matrix=m)
-    for f in bm.faces: f.material_index = 1
-    for c, rad in (((0, 0, 3.2), 1.35), ((.75, .3, 2.6), 1.0), ((-.7, .4, 2.7), 1.0), ((.1, -.75, 2.8), 1.05), ((0, .2, 3.9), .9)):
-        before = set(bm.faces)
-        blob(bm, c, rad, 2, .35, .85)
-        for f in bm.faces:
-            if f not in before: f.material_index = 0
-    dark, light, warm = hexcol(0x2f6a2c), hexcol(0x8cc052), hexcol(0xc8b050)
+    pts, d = path(Vector((0, 0, 0)), Vector((0, 0, 1)), height, 4, .12, .05)
+    tube(bm, pts, [trunk_r * (1 - i * .16) for i in range(len(pts))], 7)
+    ends = []
+    def grow(start, d, length, radius, depth):
+        pts, d = path(start, d, length, 3, .25, .12)
+        tube(bm, pts, [radius * (1 - i * .22) for i in range(len(pts))], 5 if depth == 0 else 4)
+        if depth == 1:
+            ends.append((pts[-1], d)); return
+        ends.append((pts[2], d)) if random.random() < .5 else None
+        for _ in range(2 + (random.random() < .4)):
+            grow(pts[-1] - d * .1, spread(d, math.radians(random.uniform(25, 45))), length * .62, radius * .55, depth + 1)
+    # départs de branches : au sommet et un peu plus bas sur le tronc
+    for i in range(kids):
+        base = pts[-1] if i == 0 else pts[random.choice([2, 3])]
+        grow(base, spread(Vector((0, 0, 1)), math.radians(angle + random.uniform(-10, 10))),
+             height * (.42 if slender else .5) * random.uniform(.8, 1.1), trunk_r * .6, 0)
+    tags = []
+    for k, (p, d) in enumerate(ends):
+        r = clump_r * random.uniform(.75, 1.15)
+        leaf_clump(bm, p + d * r * .35 + Vector((0, 0, r * .25)), r, sq, 10 + k % 5)
+    top = max(v.co.z for v in bm.verts)
+    dark, light, warm = palette
+    shade = [random.uniform(-.08, .08) for _ in range(5)]
     def col(c, n, t):
-        if t == 1: return hexcol(0x6a4b35, .2)
-        k = max(0, n.z) * .5 + (c.z - 2) * .18 + random.random() * .15
-        k = max(0, min(1, k))
+        if t == 1: return bark_fn(c, n)
+        k = max(0, min(1, .12 + (c.z / top) * .5 + max(0, n.z) * .35 + shade[t - 10] + random.random() * .1))
         cc = mix(dark, light, k)
-        # reflets dorés côté soleil couchant (+X, -Y)
-        s = max(0, n.x * .6 - n.y * .5)
-        return mix(cc, warm, s * .2)
-    return finish(name, bm, col)
+        return mix(cc, warm, max(0, n.x * .6 - n.y * .5) * .18)
+    return finish(name, bm, col, recalc=False)
+
+def oak_bark(c, n):
+    return mix(hexcol(0x4a3526), hexcol(0x6e5440), random.random())
+
+def birch_bark(c, n):
+    if noise.noise(Vector((c.x * 3, c.y * 3, c.z * 9))) > .35: return hexcol(0x2b2622)
+    return mix(hexcol(0xd9d4c8), hexcol(0xf2efe6), random.random())
+
+def pine_bark(c, n):
+    return mix(hexcol(0x5a3a28), hexcol(0xa8643a), min(1, c.z / 4.5))
+
+def spruce(name, seed, height, maxlen):
+    """Épicéa : tronc droit, étages de branches tombantes en rameaux plats et dentelés."""
+    random.seed(seed)
+    bm = bmesh.new()
+    tube(bm, [Vector((0, 0, 0)), Vector((0, 0, height * .5)), Vector((0, 0, height))], [.2, .12, .03], 6)
+    z, z0, w = .9, .9, 0
+    while z < height - .35:
+        t = (z - z0) / (height - z0)
+        n = random.choice((6, 7, 7, 8))
+        off = random.random() * math.tau
+        for i in range(n):
+            a = off + i / n * math.tau + random.uniform(-.3, .3)
+            L = maxlen * (1 - t) ** .85 * random.uniform(.75, 1.2) + .25
+            d = Vector((math.cos(a), math.sin(a), 0))
+            frond(bm, Vector((0, 0, z + random.uniform(-.08, .08))), d, L, random.uniform(.25, .45), 10 + w % 5)
+            w += 1
+        z += random.uniform(.26, .36)
+    # flèche au sommet
+    before = set(bm.faces)
+    tube(bm, [Vector((0, 0, height - .7)), Vector((0, 0, height - .1))], [.09, .03], 5, tag=10)
+    dark, light = hexcol(0x1d4630), hexcol(0x4c8a4c)
+    shade = [random.uniform(-.1, .1) for _ in range(5)]
+    def col(c, nn, t):
+        if t == 1: return hexcol(0x4a3a30, .2)
+        r = math.hypot(c.x, c.y)
+        k = max(0, min(1, .25 + r * .25 + nn.z * .25 + c.z / height * .2 + shade[t - 10] + random.random() * .1))
+        return mix(dark, light, k)
+    return finish(name, bm, col, recalc=False)
+
+def frond(bm, base, d, L, droop, tag, up=False):
+    """Rameau plat en losange : arête sur le dessus, bords qui tombent, pointe relevée."""
+    side = Vector((-d.y, d.x, 0)).normalized() if not up else Vector((1, 0, 0))
+    upv = Vector((0, 0, 1)) if not up else Vector((0, -1, 0))
+    st = []
+    for u, wf in ((0, .15), (.33, .5), (.68, .38)):
+        dz = -droop * L * (u * 1.6 - u * u) if not up else 0
+        c = base + d * L * u + upv * dz + rvec(.04)
+        w = L * wf * random.uniform(.85, 1.15)
+        st.append((c, [c + upv * w * .4, c + side * w - upv * w * .35, c - upv * w * .2, c - side * w - upv * w * .35]))
+    tipc = base + d * L + upv * (-droop * L * .45 if not up else 0)
+    vs = [[bm.verts.new(p) for p in ring] for _, ring in st]
+    tip = bm.verts.new(tipc)
+    for i in range(len(vs) - 1):
+        c = (st[i][0] + st[i + 1][0]) / 2
+        for k in range(4):
+            f = bm.faces.new((vs[i][k], vs[i][(k + 1) % 4], vs[i + 1][(k + 1) % 4], vs[i + 1][k]))
+            f.material_index = tag
+            orient(f, c)
+    for k in range(4):
+        f = bm.faces.new((vs[-1][k], vs[-1][(k + 1) % 4], tip))
+        f.material_index = tag
+        orient(f, st[-1][0])
+
+def scots_pine(name, seed, height):
+    """Pin sylvestre : long tronc nu un peu penché, couronne aplatie en parasol."""
+    random.seed(seed)
+    bm = bmesh.new()
+    pts, d = path(Vector((0, 0, 0)), Vector((.08, 0, 1)), height, 5, .07, .02)
+    tube(bm, pts, [.2, .17, .14, .12, .09, .06], 7)
+    ends = []
+    for i in range(5):
+        start = pts[-1 - (i % 3)]
+        bp, bd = path(start, spread(Vector((0, 0, 1)), math.radians(random.uniform(45, 70))), random.uniform(1.0, 1.6), 3, .2, .2)
+        tube(bm, bp, [.08, .06, .04, .03], 4)
+        ends.append(bp[-1])
+    ends.append(pts[-1])
+    for k, p in enumerate(ends):
+        leaf_clump(bm, p + Vector((0, 0, .2)), random.uniform(.75, 1.05), .45, 10 + k % 5)
+    dark, light = hexcol(0x22493a), hexcol(0x4f7f52)
+    def col(c, n, t):
+        if t == 1: return pine_bark(c, n)
+        return mix(dark, light, max(0, min(1, .3 + n.z * .4 + random.random() * .15)))
+    return finish(name, bm, col, recalc=False)
 
 def rock(name, seed, sq=.7):
     random.seed(seed)
@@ -236,7 +342,7 @@ def log(name, seed):
     return finish(name, bm, col)  # bûche centrée sur l'origine, axe X
 
 # ---------- occlusion ambiante ----------
-AO_MIN = {'Grass': .7, 'Reed': .6}
+AO_MIN = {'Grass': .7, 'Reed': .6, 'Oak1': .6, 'Oak2': .6, 'Birch': .6, 'ScotsPine': .55}
 
 def bake_ao(ob):
     me = ob.data
@@ -284,7 +390,10 @@ def main():
     ground = bpy.context.active_object
     ground.name = 'GroundAO'
     objs = [
-        pine('Pine1', 4, 1), pine('Pine2', 5, 2), broadleaf('Oak', 3),
+        spruce('Spruce1', 1, 5.6, 1.45), spruce('Spruce2', 2, 4.6, 1.25), scots_pine('ScotsPine', 12, 4.6),
+        deciduous('Oak1', 3, 2.2, .24, 3, 38, .95, .8, (hexcol(0x2f6a2c), hexcol(0x8cc052), hexcol(0xc8b050)), oak_bark),
+        deciduous('Oak2', 13, 2.6, .22, 4, 32, .85, .85, (hexcol(0x36702e), hexcol(0x9ac85a), hexcol(0xd0a848)), oak_bark),
+        deciduous('Birch', 21, 3.4, .13, 6, 28, .42, .95, (hexcol(0x5a8a32), hexcol(0xb8d870), hexcol(0xe0c860)), birch_bark, True),
         rock('Rock1', 4), rock('Rock2', 5, .55), menhir('Menhir', 6),
         bush('Bush', 7), grass('Grass', 8), grass('Reed', 9, 7, 1.3), log('Log', 10),
     ]
