@@ -145,45 +145,47 @@ water.position.set(LAKE.x,0,LAKE.z);scene.add(water);const wp=water.geometry.att
 const obst=[];
 const free=(x,z,m)=>{if(Math.hypot(x,z)<4||Math.hypot(x-MOUND.x,z-MOUND.z)<7||Math.hypot(x-FIRE.x,z-FIRE.z)<5||Math.hypot(x-HILL.x,z-HILL.z)<8)return false;if(H(x,z)<.5)return false;return obst.every(o=>Math.hypot(o.x-x,o.z-z)>m)};
 
+// emplacements gardés pour y mettre les modèles Blender (assets.glb)
+const PL={trees:[],rocks:[],bushes:[],old:[],logs:[],menhirs:[]};
 // arbres (instanciés)
 {const n=320,trunk=new T.InstancedMesh(new T.CylinderGeometry(.12,.2,1.4,6),new T.MeshLambertMaterial({color:0x6b4a32,flatShading:true}),n),
  leafA=new T.InstancedMesh(new T.ConeGeometry(1.2,2.4,7),new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),n),
  leafB=new T.InstancedMesh(new T.ConeGeometry(.85,1.9,7),new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),n);
  const m=new T.Matrix4(),q=new T.Quaternion(),s=new T.Vector3(),v=new T.Vector3(),c=new T.Color();let k=0,tries=0;
  while(k<n&&tries++<6000){const x=(rnd()-.5)*104,z=(rnd()-.5)*104;if(Math.hypot(x,z)>BOUND+2||!free(x,z,1.8))continue;
-  const y=H(x,z),sc=.8+rnd()*.9;q.setFromAxisAngle(new T.Vector3(0,1,0),rnd()*6);s.set(sc,sc,sc);
+  const y=H(x,z),sc=.8+rnd()*.9;q.setFromAxisAngle(new T.Vector3(0,1,0),rnd.last=rnd()*6);s.set(sc,sc,sc);
   m.compose(v.set(x,y+.7*sc,z),q,s);trunk.setMatrixAt(k,m);
   m.compose(v.set(x,y+2.3*sc,z),q,s);leafA.setMatrixAt(k,m);
   m.compose(v.set(x,y+3.4*sc,z),q,s);leafB.setMatrixAt(k,m);
   c.setHSL(.27+rnd()*.12,.45,.22+rnd()*.1);leafA.setColorAt(k,c);c.offsetHSL(0,0,.05);leafB.setColorAt(k,c);
-  obst.push({x,z,r:.45*sc});k++}
- [trunk,leafA,leafB].forEach(o=>{o.count=k;scene.add(o)})}
+  PL.trees.push({x,y,z,s:sc,r:rnd.last});obst.push({x,z,r:.45*sc});k++}
+ [trunk,leafA,leafB].forEach(o=>{o.count=k;scene.add(o);PL.old.push(o)})}
 // rochers et buissons
 {const n=90,rock=new T.InstancedMesh(new T.IcosahedronGeometry(.6,0),new T.MeshLambertMaterial({color:0x9a918a,flatShading:true}),n),
  bush=new T.InstancedMesh(new T.IcosahedronGeometry(.5,0),new T.MeshLambertMaterial({color:0x4f7a3a,flatShading:true}),n);
  const m=new T.Matrix4(),q=new T.Quaternion(),s=new T.Vector3(),v=new T.Vector3();
  for(let i=0;i<n;i++){let x,z;do{x=(rnd()-.5)*100;z=(rnd()-.5)*100}while(!free(x,z,1.2));
-  const a=.5+rnd()*1.3;q.setFromEuler(new T.Euler(rnd(),rnd()*6,rnd()));s.set(a,a*.7,a);m.compose(v.set(x,H(x,z)+.15*a,z),q,s);rock.setMatrixAt(i,m);obst.push({x,z,r:.5*a});
-  do{x=(rnd()-.5)*100;z=(rnd()-.5)*100}while(H(x,z)<.5);const b=.6+rnd()*.8;s.set(b,b*.8,b);m.compose(v.set(x,H(x,z)+.25*b,z),q,s);bush.setMatrixAt(i,m)}
- scene.add(rock,bush)}
+  const a=.5+rnd()*1.3;q.setFromEuler(new T.Euler(rnd(),rnd()*6,rnd()));s.set(a,a*.7,a);m.compose(v.set(x,H(x,z)+.15*a,z),q,s);rock.setMatrixAt(i,m);obst.push({x,z,r:.5*a});PL.rocks.push({x,y:H(x,z),z,s:a});
+  do{x=(rnd()-.5)*100;z=(rnd()-.5)*100}while(H(x,z)<.5);const b=.6+rnd()*.8;s.set(b,b*.8,b);m.compose(v.set(x,H(x,z)+.25*b,z),q,s);bush.setMatrixAt(i,m);PL.bushes.push({x,y:H(x,z),z,s:b})}
+ scene.add(rock,bush);PL.old.push(rock,bush)}
 
 // cercle de pierres sur la colline
 {const mat=new T.MeshLambertMaterial({color:0xb3aca3,flatShading:true}),g=new T.BoxGeometry(.9,3,.6);
  for(let i=0;i<9;i++){const a=i/9*Math.PI*2,x=HILL.x+Math.cos(a)*5.5,z=HILL.z+Math.sin(a)*5.5,mm=new T.Mesh(g,mat);
-  mm.position.set(x,H(x,z)+1.2,z);mm.rotation.set((rnd()-.5)*.15,-a,(rnd()-.5)*.15);mm.scale.y=.8+rnd()*.5;scene.add(mm);obst.push({x,z,r:.6})}
+  mm.position.set(x,H(x,z)+1.2,z);mm.rotation.set((rnd()-.5)*.15,-a,(rnd()-.5)*.15);mm.scale.y=.8+rnd()*.5;scene.add(mm);PL.menhirs.push(mm);obst.push({x,z,r:.6})}
  const glow=new T.Mesh(new T.OctahedronGeometry(.5,0),new T.MeshBasicMaterial({color:0x9fe8ff}));glow.position.set(HILL.x,H(HILL.x,HILL.z)+2.2,HILL.z);scene.add(glow);
  scene.userData.crystal=glow;obst.push({x:HILL.x,z:HILL.z,r:.6})}
 
 // feu de camp
 const fireY=H(FIRE.x,FIRE.z),flames=[];
 {const logM=new T.MeshLambertMaterial({color:0x5a3b26,flatShading:true});
- for(let i=0;i<4;i++){const l=new T.Mesh(new T.CylinderGeometry(.09,.09,1.1,6),logM);l.position.set(FIRE.x,fireY+.15,FIRE.z);l.rotation.set(Math.PI/2.4,i*Math.PI/2,0);scene.add(l)}
+ for(let i=0;i<4;i++){const l=new T.Mesh(new T.CylinderGeometry(.09,.09,1.1,6),logM);l.position.set(FIRE.x,fireY+.15,FIRE.z);l.rotation.set(Math.PI/2.4,i*Math.PI/2,0);scene.add(l);PL.logs.push([l,.18,1.1])}
  const stoneM=new T.MeshLambertMaterial({color:0x7d776f,flatShading:true});
  for(let i=0;i<10;i++){const a=i/10*6.28,s=new T.Mesh(new T.IcosahedronGeometry(.18,0),stoneM);s.position.set(FIRE.x+Math.cos(a)*.75,fireY+.08,FIRE.z+Math.sin(a)*.75);scene.add(s)}
  [[0xff5a1f,.38,1.1],[0xffa53a,.27,.85],[0xffe27a,.15,.6]].forEach(([c,r,h])=>{const f=new T.Mesh(new T.ConeGeometry(r,h,6),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.92}));
   f.position.set(FIRE.x,fireY+.25+h/2,FIRE.z);f.userData.h=h;scene.add(f);flames.push(f)});
  // bancs (troncs)
- [[-1.9,0,.3],[1.9,0,-.3],[0,1.9,1.57]].forEach(([dx,dz,r])=>{const b=new T.Mesh(new T.CylinderGeometry(.25,.25,1.8,7),logM);b.position.set(FIRE.x+dx,H(FIRE.x+dx,FIRE.z+dz)+.25,FIRE.z+dz);b.rotation.set(0,r,Math.PI/2);scene.add(b);obst.push({x:FIRE.x+dx,z:FIRE.z+dz,r:.6})});
+ [[-1.9,0,.3],[1.9,0,-.3],[0,1.9,1.57]].forEach(([dx,dz,r])=>{const b=new T.Mesh(new T.CylinderGeometry(.25,.25,1.8,7),logM);b.position.set(FIRE.x+dx,H(FIRE.x+dx,FIRE.z+dz)+.25,FIRE.z+dz);b.rotation.set(0,r,Math.PI/2);scene.add(b);PL.logs.push([b,.5,1.8]);obst.push({x:FIRE.x+dx,z:FIRE.z+dz,r:.6})});
  obst.push({x:FIRE.x,z:FIRE.z,r:.9})}
 const fireLight=new T.PointLight(0xff8a3a,2.2,16,2);fireLight.position.set(FIRE.x,fireY+1.2,FIRE.z);scene.add(fireLight);
 
@@ -204,6 +206,50 @@ const flagP=flagGeo.attributes.position,flagX=Float32Array.from({length:flagP.co
  const deck=new T.Mesh(new T.BoxGeometry(6,.15,1.6),m);deck.position.set(bx+3,.45,bz);scene.add(deck);
  for(let i=0;i<4;i++)for(const s of[-1,1]){const p=new T.Mesh(new T.CylinderGeometry(.08,.08,1.6,5),m);p.position.set(bx+.5+i*1.7,-.2,bz+s*.7);scene.add(p)}
  scene.userData.pier={x0:bx-1,x1:bx+6,z0:bz-.75,z1:bz+.75}}
+
+// ---------- modèles Blender (assets.glb, générés par blender/assets.py) ----------
+// Lecteur GLB minimal : positions, couleurs par sommet (occlusion déjà cuite) et indices.
+function loadGLB(url){return fetch(url).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(buf=>{
+ const dv=new DataView(buf),jl=dv.getUint32(12,true),j=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jl))),bin=20+jl+8,out={};
+ const TY={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array},NC={SCALAR:1,VEC3:3,VEC4:4};
+ const acc=i=>{const a=j.accessors[i],bv=j.bufferViews[a.bufferView],C=TY[a.componentType],o=bin+(bv.byteOffset||0)+(a.byteOffset||0);
+  return{a,k:NC[a.type],v:new C(buf.slice(o,o+a.count*NC[a.type]*C.BYTES_PER_ELEMENT))}};
+ const toS=c=>c<=.0031308?c*12.92:1.055*Math.pow(c,1/2.4)-.055;
+ for(const m of j.meshes){const p=m.primitives[0],g=new T.BufferGeometry(),c=acc(p.attributes.COLOR_0),n=c.a.count,col=new Float32Array(n*3),
+  div=c.v instanceof Float32Array?1:c.v instanceof Uint16Array?65535:255;
+  for(let i=0;i<n;i++)for(let e=0;e<3;e++)col[i*3+e]=toS(c.v[i*c.k+e]/div);
+  g.setAttribute('position',new T.BufferAttribute(acc(p.attributes.POSITION).v,3));g.setAttribute('color',new T.BufferAttribute(col,3));
+  g.setIndex([...acc(p.indices).v]);const f=g.toNonIndexed();f.computeVertexNormals();out[m.name]=f}
+ return out})}
+function useBlender(G){
+ const mat=(o)=>new T.MeshLambertMaterial(Object.assign({vertexColors:true},o)),m=new T.Matrix4(),q=new T.Quaternion(),v=new T.Vector3(),sv=new T.Vector3(),c=new T.Color();
+ const inst=(geo,list,mt,fn)=>{if(!list.length)return;const im=new T.InstancedMesh(geo,mt,list.length);
+  list.forEach((p,i)=>{fn(p,v,q,sv,c);m.compose(v,q,sv);im.setMatrixAt(i,m);im.setColorAt(i,c)});scene.add(im)};
+ const yaw=(qq,a)=>qq.setFromAxisAngle(Y0,a),Y0=new T.Vector3(0,1,0),solid=mat(),soft=mat({side:T.DoubleSide});
+ PL.old.forEach(o=>scene.remove(o));
+ // arbres : 2 sapins et 1 feuillu, teinte et taille variées
+ const kinds=[[],[],[]];PL.trees.forEach((p,i)=>kinds[(i*7)%10<2?2:(i*3)%2].push(p));
+ ['Pine1','Pine2','Oak'].forEach((n,k)=>inst(G[n],kinds[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.1,p.z);yaw(q,p.r);s.setScalar(p.s*(k==2?.85:1));
+  const h=Math.sin(p.x*12.9+p.z*78.2)*.5+.5;c.setRGB(.85+h*.3,.9+h*.2,.85+(1-h)*.15)}));
+ // rochers (2 formes) et buissons
+ const rk=[[],[]];PL.rocks.forEach((p,i)=>rk[i%2].push(p));
+ ['Rock1','Rock2'].forEach((n,k)=>inst(G[n],rk[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.12*p.s,p.z);yaw(q,p.x*3.1+p.z);s.set(.62*p.s,.62*p.s*(1+k*.2),.62*p.s);c.setRGB(1,1,1)}));
+ inst(G.Bush,PL.bushes,solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.08,p.z);yaw(q,p.x+p.z*2);s.setScalar(.62*p.s);c.setRGB(1,1,1)});
+ // herbe et roseaux (graine à part : le reste de la scène ne change pas)
+ let sd=99;const r2=()=>(sd=(sd*16807)%2147483647)/2147483647,grass=[],reeds=[],pr=scene.userData.pier;
+ for(let i=0;i<9000&&grass.length<2200;i++){const x=(r2()-.5)*104,z=(r2()-.5)*104,y=H(x,z);
+  if(Math.hypot(x,z)>BOUND+4||y<.45||y>5.5||Math.hypot(x-FIRE.x,z-FIRE.z)<2.6||Math.hypot(x-MOUND.x,z-MOUND.z)<2.2)continue;grass.push({x,y,z,s:.5+r2()*.6,r:r2()*6.3})}
+ for(let i=0;i<4000&&reeds.length<160;i++){const a=r2()*6.3,d=LAKE.r-1.5+r2()*4,x=LAKE.x+Math.cos(a)*d,z=LAKE.z+Math.sin(a)*d,y=H(x,z);
+  if(y<-.5||y>.6||(x>pr.x0-1&&x<pr.x1&&z>pr.z0-1&&z<pr.z1+1))continue;reeds.push({x,y,z,s:.7+r2()*.6,r:r2()*6.3})}
+ const tint=(p,c)=>{const h=Math.sin(p.x*.31)*Math.cos(p.z*.27)*.5+.5;c.setRGB(.9+h*.25,.95+h*.1,.85)};
+ inst(G.Grass,grass,soft,(p,v,q,s,c)=>{v.set(p.x,p.y-.03,p.z);yaw(q,p.r);s.setScalar(p.s);tint(p,c)});
+ inst(G.Reed,reeds,soft,(p,v,q,s,c)=>{v.set(p.x,p.y-.05,p.z);yaw(q,p.r);s.setScalar(p.s);c.setRGB(1,1,1)});
+ // menhirs et bûches : même place, nouvelle forme
+ PL.menhirs.forEach(o=>{o.geometry=G.Menhir;o.material=solid;o.position.y-=1.5;o.scale.set(1,o.scale.y*.95,1)});
+ const lg=G.Log.clone();lg.rotateZ(Math.PI/2);
+ PL.logs.forEach(([o,r,l])=>{o.geometry=lg;o.material=solid;o.scale.set(r,l,r)});
+}
+loadGLB('assets.glb').then(useBlender).catch(e=>console.warn('Modèles Blender non chargés, formes simples gardées',e));
 
 // texture ronde pour particules
 const dot=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
