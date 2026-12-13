@@ -75,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="18" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 18 · 13 décembre 2026</p>
+  <p id="ver" data-v="19" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 19 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -432,7 +432,8 @@ addEventListener('resize',resize);
 const fwd=new T.Vector3();
 function blocked(x,z){if(Math.hypot(x,z)>BOUND)return true;const pr=scene.userData.pier;
  
- for(const o of obst)if(Math.hypot(o.x-x,o.z-z)<o.r+.35)return true;return false}
+ for(const o of obst)if(Math.hypot(o.x-x,o.z-z)<o.r+.35)return true;
+ for(const a of window.ANIM||[])if(Math.hypot(a.x-x,a.z-z)<a.r+.35)return true;return false}
 function groundY(x,z){const pr=scene.userData.pier;if(x>pr.x0&&x<pr.x1&&z>pr.z0&&z<pr.z1)return Math.max(.52,H(x,z));return H(x,z)}
 function move(dx,dz){const nx=P.x+dx,nz=P.z+dz;
  if(!blocked(nx,nz)){P.x=nx;P.z=nz;return true}
@@ -514,6 +515,120 @@ function updateUI(){
 // un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
 function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
  if(panelUI.visible&&uiHover){uiHover.userData.act();return true}return false}
+
+// ---------- animaux : une girafe, un cheval et un diplodocus qui se promènent ----------
+// Modèles « low-poly » faits de pièces articulées (hanche, genou, cou, queue) pour pouvoir marcher.
+// Chacun choisit une destination libre (sans arbre, eau, feu ni pierres sur le trajet), y va tranquillement,
+// se repose (le cheval broute), puis repart. Il s'arrête si le joueur ou un autre animal est juste devant.
+const ANIM=window.ANIM=[];
+{
+const aMat=new T.MeshLambertMaterial({vertexColors:true});
+const ell=(a,b,c,ws=12,hs=9)=>new T.SphereGeometry(1,ws,hs).scale(a,b,c);
+const hang=(r1,r2,L,s=7,hs=1)=>new T.CylinderGeometry(r1,r2,L,s,hs).translate(0,-L/2,0); // pend sous son point d'attache
+const rise=(r1,r2,L,s=7,hs=1)=>new T.CylinderGeometry(r1,r2,L,s,hs).translate(0,L/2,0);  // monte depuis son point d'attache
+const fwdG=(r1,r2,L,s=8)=>new T.CylinderGeometry(r1,r2,L,s).rotateX(Math.PI/2).translate(0,0,L/2); // vers l'avant (+z)
+function part(geo,parent,tag,x=0,y=0,z=0,rx=0,ry=0,rz=0){const g=geo.toNonIndexed();g.computeVertexNormals();
+ const m=new T.Mesh(g,aMat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);m.userData.tag=tag;parent.add(m);return m}
+function pivot(parent,x=0,y=0,z=0,rx=0){const g=new T.Group();g.position.set(x,y,z);g.rotation.x=rx;parent.add(g);return g}
+// couleur par triangle, calculée dans le repère de l'animal au repos
+function paint(root,fn){root.updateMatrixWorld(true);const inv=root.matrixWorld.clone().invert(),v=new T.Vector3(),c=new T.Color(),mm=new T.Matrix4();
+ root.traverse(m=>{if(!m.isMesh||!m.userData.tag)return;mm.multiplyMatrices(inv,m.matrixWorld);const p=m.geometry.attributes.position,col=new Float32Array(p.count*3);
+  for(let i=0;i<p.count;i+=3){v.set(0,0,0);for(let k=0;k<3;k++)v.x+=p.getX(i+k),v.y+=p.getY(i+k),v.z+=p.getZ(i+k);v.multiplyScalar(1/3).applyMatrix4(mm);
+   fn(v,c,m.userData.tag);for(let k=0;k<3;k++)c.toArray(col,(i+k)*3)}
+  m.geometry.setAttribute('color',new T.BufferAttribute(col,3))})}
+// jambe : hanche → cuisse → genou → canon → sabot
+function leg(body,x,y,z,up,lo,r,hoof,off,tagU='coat',tagL='coat'){const hip=pivot(body,x,y,z);part(hang(r,r*.72,up,7,3),hip,tagU);
+ const knee=pivot(hip,0,-up,0);part(hang(r*.62,r*.55,lo,7,3),knee,tagL);part(hang(r*.62,r*.7,hoof),knee,'hoof',0,-lo,0);return{hip,knee,off}}
+const W=Math.PI/2,GAIT=[W,3*W,0,2*W]; // pas : avant gauche, avant droit, arrière gauche, arrière droit
+// ombre douce sous l'animal
+const blobT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,2,32,32,31);
+ r.addColorStop(0,'rgba(20,10,20,.45)');r.addColorStop(1,'rgba(20,10,20,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new T.CanvasTexture(c)})();
+function blob(root,w,l){const m=new T.Mesh(new T.PlaneGeometry(w,l).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:false}));m.position.y=.06;root.add(m)}
+const hash=(a,b,c)=>{const h=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return h-Math.floor(h)};
+function cellN(x,y,z){let f1=9,f2=9,id=0;const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z);
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){const a=xi+i,b=yi+j,c=zi+k,d=Math.hypot(a+hash(a,b,c)-x,b+hash(b,c,a)-y,c+hash(c,a,b)-z);
+  if(d<f1){f2=f1;f1=d;id=hash(a+.5,b+.3,c+.1)}else if(d<f2)f2=d}return[f2-f1,id]}
+
+function horse(){const root=new T.Group(),b=pivot(root);
+ part(ell(.36,.42,.62),b,'coat',0,1.3,.05);part(ell(.37,.42,.45),b,'coat',0,1.33,-.5);part(ell(.33,.4,.4),b,'coat',0,1.3,.55);
+ const legs=[leg(b,.19,1.15,.58,.55,.5,.1,.1,GAIT[0],'coat','sock'),leg(b,-.19,1.15,.58,.55,.5,.1,.1,GAIT[1]),
+  leg(b,.2,1.15,-.6,.55,.5,.11,.1,GAIT[2],'coat','sock'),leg(b,-.2,1.15,-.6,.55,.5,.11,.1,GAIT[3])];
+ const neck=pivot(b,0,1.48,.72,.62);part(rise(.15,.24,.85,8).scale(.75,1,1),neck,'coat');part(new T.BoxGeometry(.05,.85,.1).translate(0,.42,-.16),neck,'mane');
+ const head=pivot(neck,0,.84,0,.25);part(fwdG(.075,.13,.56),head,'coat');part(ell(.1,.08,.12),head,'muzzle',0,-.02,.5);
+ part(new T.ConeGeometry(.04,.13,4).translate(0,.06,0),head,'coat',.07,.12,.02,-.2);part(new T.ConeGeometry(.04,.13,4).translate(0,.06,0),head,'coat',-.07,.12,.02,-.2);
+ part(ell(.025,.025,.025,6,4),head,'eye',.1,.06,.14);part(ell(.025,.025,.025,6,4),head,'eye',-.1,.06,.14);
+ const tail=pivot(b,0,1.5,-.92,.35);part(hang(.07,.03,.75,6),tail,'mane');
+ paint(root,(v,c,t)=>c.setHex({coat:0x8a4f2a,sock:0xe8e0d0,mane:0x2a1810,hoof:0x2a2420,muzzle:0x5a3424,eye:0x100808}[t]).multiplyScalar(t==='coat'?.9+.15*Math.max(0,v.y-1.1):1));
+ blob(root,1.3,2.6);
+ return{root,body:b,legs,neck,head,tail:[tail],r:.9,speed:1,stride:1.6,A:.35,B:.6,turn:.5,neckX:.62,headX:.25,graze:true}}
+
+function giraffe(){const root=new T.Group(),b=pivot(root);
+ part(ell(.5,.55,.95,22,16),b,'coat',0,2.25,0,-.14);
+ const legs=[leg(b,.24,2.1,.55,1.05,.97,.11,.08,GAIT[0],'coat','leg'),leg(b,-.24,2.1,.55,1.05,.97,.11,.08,GAIT[1],'coat','leg'),
+  leg(b,.25,2,-.62,1,.92,.12,.08,GAIT[2],'coat','leg'),leg(b,-.25,2,-.62,1,.92,.12,.08,GAIT[3],'coat','leg')];
+ const neck=pivot(b,0,2.5,.72,.42);part(rise(.12,.27,2,12,10),neck,'coat');part(new T.BoxGeometry(.04,1.9,.08).translate(0,.95,-.13),neck,'mane');
+ const head=pivot(neck,0,1.95,0,.5);part(fwdG(.07,.14,.6),head,'coat');part(ell(.09,.07,.1),head,'muzzle',0,-.02,.55);
+ for(const s of[1,-1]){part(rise(.025,.03,.2,5),head,'ossi',.06*s,.1,.02,-.25);part(ell(.04,.04,.04,6,4),head,'knob',.06*s,.29,-.03);
+  part(new T.ConeGeometry(.035,.14,4).rotateZ(-s*1.2),head,'leg',.13*s,.08,0);part(ell(.025,.025,.025,6,4),head,'eye',.12*s,.05,.16)}
+ const tail=pivot(b,0,2.45,-.9,.2);part(hang(.035,.02,.9,5),tail,'leg');part(ell(.06,.14,.06,6,5),tail,'mane',0,-.95,0);
+ paint(root,(v,c,t)=>{if(t==='coat'){const[e,id]=cellN(v.x*3,v.y*3,v.z*3);if(e<.16)c.setHex(0xf0dcb0);else c.setHex(0x9a5420).multiplyScalar(.8+id*.35)}
+  else c.setHex({leg:0xe8d4a8,mane:0x3a2416,hoof:0x2a2420,muzzle:0xd8c098,ossi:0xc8a070,knob:0x2a1a10,eye:0x100808}[t])});
+ blob(root,1.6,2.8);
+ return{root,body:b,legs,neck,head,tail:[tail],r:1.1,speed:.9,stride:2.5,A:.3,B:.5,turn:.4,neckX:.42,headX:.5}}
+
+function diplodocus(){const root=new T.Group(),b=pivot(root);
+ part(ell(1.1,1.15,2.2,18,12),b,'skin',0,3,0);
+ const legs=[leg(b,.68,2.8,1.3,1.4,1.25,.44,.15,GAIT[0],'skin','skin'),leg(b,-.68,2.8,1.3,1.4,1.25,.44,.15,GAIT[1],'skin','skin'),
+  leg(b,.7,2.8,-1.2,1.4,1.25,.48,.15,GAIT[2],'skin','skin'),leg(b,-.7,2.8,-1.2,1.4,1.25,.48,.15,GAIT[3],'skin','skin')];
+ const neck=[];let p=pivot(b,0,3.3,1.8,1.25);
+ for(let i=0;i<6;i++){const r0=.62-i*.08,r1=.62-(i+1)*.08;part(rise(r1,r0,1.08,9),p,'skin');neck.push(p);p=pivot(p,0,1.02,0,-.05)}
+ const head=p;head.rotation.x=.25;part(ell(.2,.18,.4),head,'skin',0,.05,.25);part(ell(.03,.03,.03,6,4),head,'eye',.15,.12,.3);part(ell(.03,.03,.03,6,4),head,'eye',-.15,.12,.3);
+ const tail=[];p=pivot(b,0,3.25,-2,-1.72);
+ for(let i=0;i<9;i++){const r0=.6*Math.pow(.72,i),r1=.6*Math.pow(.72,i+1);part(rise(r1,r0,1.05,8),p,'skin');tail.push(p);p=pivot(p,0,1,0,.04)}
+ paint(root,(v,c,t)=>{if(t==='eye'){c.setHex(0x101008);return}if(t==='hoof'){c.setHex(0x3a3a30);return}
+  const belly=Math.max(0,Math.min(1,(2.8-v.y)/1.2)),stripe=Math.sin(v.z*2.6)>.55&&v.y>3.3?.78:1;
+  c.setHex(0x6f8058).lerp(new T.Color(0xc8bf96),belly*.7).multiplyScalar(stripe)});
+ blob(root,3.2,6.5);
+ return{root,body:b,legs,neck:neck[0],neckChain:neck,head,tail,r:2.4,clear:3.2,speed:.7,stride:2.5,A:.22,B:.35,turn:.25,neckX:1.25,headX:.25}}
+
+// où un animal peut aller : dans la vallée, au sec, loin du feu, des menhirs, du belvédère et des obstacles
+const aOK=(x,z,r)=>{const pr=scene.userData.pier;if(Math.hypot(x,z)>BOUND-5-r||H(x,z)<.8)return false;
+ if(Math.hypot(x-FIRE.x,z-FIRE.z)<5+r||Math.hypot(x-HILL.x,z-HILL.z)<9+r||Math.hypot(x-MOUND.x,z-MOUND.z)<5+r)return false;
+ if(x>pr.x0-r&&x<pr.x1+r&&z>pr.z0-r&&z<pr.z1+r)return false;
+ for(const o of obst)if(Math.hypot(o.x-x,o.z-z)<o.r+r)return false;return true};
+const pathOK=(x0,z0,x1,z1,r)=>{const n=Math.ceil(Math.hypot(x1-x0,z1-z0));for(let i=1;i<=n;i++)if(!aOK(x0+(x1-x0)*i/n,z0+(z1-z0)*i/n,r))return false;return true};
+function pickTarget(a){const r=a.clear||a.r;
+ for(let k=0;k<60;k++){const ang=Math.random()*6.283,rr=8+Math.random()*28,x=a.x+Math.sin(ang)*rr,z=a.z+Math.cos(ang)*rr;
+  if(aOK(x,z,r)&&pathOK(a.x,a.z,x,z,r)){a.tx=x;a.tz=z;return}}
+ a.tx=a.x*.6;a.tz=a.z*.6} // coincé : on revient vers le centre de la vallée
+function spawn(a){const r=a.clear||a.r;for(let k=0;k<400;k++){const x=(Math.random()-.5)*80,z=(Math.random()-.5)*80;
+  if(Math.hypot(x,z)>10&&aOK(x,z,r)&&ANIM.every(b=>Math.hypot(b.x-x,b.z-z)>12)){a.x=x;a.z=z;break}}
+ a.h=Math.random()*6.283;a.v=0;a.ph=0;a.wait=Math.random()*3;a.blockT=0;a.seed=Math.random()*9;a.down=0;pickTarget(a);scene.add(a.root);ANIM.push(a)}
+[giraffe(),horse(),diplodocus()].forEach(spawn);
+const _ap=new T.Vector3();
+window.updateAnimals=function(dt,time){camera.getWorldPosition(_ap);
+ for(const a of ANIM){const fx=Math.sin(a.h),fz=Math.cos(a.h);
+  // quelqu'un juste devant ? on attend
+  const ahead=(x,z,r)=>{const dx=x-a.x,dz=z-a.z;return Math.hypot(dx,dz)<r+a.r+1.8&&dx*fx+dz*fz>0};
+  let stop=ahead(_ap.x,_ap.z,.4);for(const b of ANIM)if(b!==a&&ahead(b.x,b.z,b.r))stop=true;
+  if(stop){a.blockT+=dt;if(a.blockT>5){a.blockT=0;pickTarget(a)}}else a.blockT=0;
+  const dx=a.tx-a.x,dz=a.tz-a.z,d=Math.hypot(dx,dz);
+  if(a.wait>0)a.wait-=dt;else if(d<1.5){a.wait=4+Math.random()*10;pickTarget(a)}
+  const dh=((Math.atan2(dx,dz)-a.h)%6.2832+9.4248)%6.2832-3.1416,moving=a.wait<=0&&!stop;
+  if(moving)a.h+=Math.max(-a.turn*dt,Math.min(a.turn*dt,dh));
+  const vT=moving?a.speed*Math.max(.3,1-Math.abs(dh)/1.6):0;a.v+=(vT-a.v)*Math.min(1,dt*1.2);
+  a.x+=Math.sin(a.h)*a.v*dt;a.z+=Math.cos(a.h)*a.v*dt;a.ph+=a.v*dt/a.stride*6.2832;
+  // posé sur le terrain, penché selon la pente
+  const L=a.r*.9,hf=H(a.x+fx*L,a.z+fz*L),hb=H(a.x-fx*L,a.z-fz*L),k=Math.min(1,a.v/(a.speed*.5));
+  a.root.position.set(a.x,(hf+hb)/2+.02*k*Math.cos(a.ph*2),a.z);a.root.rotation.set(-Math.atan2(hf-hb,2*L),a.h,0,'YXZ');
+  for(const l of a.legs){const s=a.ph+l.off;l.hip.rotation.x=-a.A*k*Math.cos(s);l.knee.rotation.x=a.B*k*Math.max(0,-Math.sin(s))}
+  // cou et tête : balancement en marchant, regard qui flâne au repos ; le cheval broute
+  a.down+=((a.graze&&a.wait>1.5?1:0)-a.down)*Math.min(1,dt*.8);
+  a.neck.rotation.x=a.neckX+.05*k*Math.sin(a.ph*2)+a.down*1.25;a.neck.rotation.y=.3*Math.sin(time*.25+a.seed)*(1-k)*(1-a.down);
+  a.head.rotation.x=a.headX+a.down*.5;
+  if(a.neckChain)a.neckChain.forEach((n,i)=>{if(i)n.rotation.z=.03*Math.sin(time*.6+a.seed-i*.4)});
+  a.tail.forEach((n,i)=>n.rotation.z=(.12+.03*i)*Math.sin(time*1.3+a.seed-i*.5))}};
+}
 
 // ---------- boucle ----------
 const clock=new T.Clock();let gazeT=0,gazeLock=false,t=0,gy=H(0,0);
@@ -624,7 +739,7 @@ function tick(w,h){
  if((gyro||xrOn)&&wantRecenter&&mode==='play'){recenter();wantRecenter=false}
  if(!gyro&&wantRecenter&&mode==='play'){P.yaw=0;wantRecenter=false}
  rig.rotation.y=(gyro||xrOn)?P.yaw:-P.yaw;
- rig.updateMatrixWorld(true);
+ rig.updateMatrixWorld(true);updateAnimals(dt,t);
  camera.getWorldDirection(fwd);const pitch=Math.asin(Math.max(-1,Math.min(1,fwd.y)));
  if(mode==='play'){
   // regard vers les pieds = marcher / s'arrêter
