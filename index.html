@@ -72,7 +72,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="10" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 10 · 13 décembre 2026</p>
+  <p id="ver" data-v="11" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 11 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -515,7 +515,11 @@ function eye(x,y,ww,hh,sx,cam){ // x : position de l'image ; sx : début de la m
  if(curRT){curRT.viewport.set(x,y,ww,hh);curRT.scissor.set(sx,y,ww,hh);curRT.scissorTest=true;renderer.setRenderTarget(curRT)}
  else{renderer.setScissorTest(true);renderer.setScissor(sx,y,ww,hh);renderer.setViewport(x,y,ww,hh)}
  renderer.render(scene,cam)}
+const szV=new T.Vector2();
 function tick(w,h){
+ // sécurité : certains téléphones signalent la rotation avant d'avoir mis à jour la taille de l'écran ;
+ // on vérifie à chaque image que la mise en page (paysage forcé ou non) correspond à l'écran réel
+ if((stereoOn&&mode==='play'&&!xrOn&&innerHeight>innerWidth)!==forced||!renderer.xr.isPresenting&&(renderer.getSize(szV).x!==VW()||szV.y!==VH())){resize();w=VW();h=VH()}
  const dt=Math.min(clock.getDelta(),.05);t+=dt;
  // orientation de la tête
  if(xrOn){camera.quaternion.copy(xrQ);camera.position.copy(xrP)}
