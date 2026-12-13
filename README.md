@@ -11,9 +11,23 @@ Les arbres (2 épicéas, 1 pin sylvestre, 2 chênes, 1 bouleau, avec un vrai tro
 Pour régénérer les modèles :
 
 ```bash
-pip install bpy        # Blender en module Python (Python 3.11)
+pip install bpy pillow # Blender en module Python (Python 3.11)
 python blender/assets.py
 python blender/preview.py   # facultatif : rend les arbres côte à côte dans blender/preview.png
 ```
 
 Si `assets.glb` ne peut pas être chargé, la page affiche les formes simples d'origine.
+
+## Sol, ombres et lumière (Blender)
+
+`ground.jpg` est l'image du sol calculée par Cycles : herbe, terre, sable, roche, sentiers entre les lieux, ombres longues du soleil couchant portées par les arbres, menhirs et rochers, lumière du ciel et lueur du feu de camp. La page l'affiche telle quelle, sans calcul d'éclairage sur le téléphone.
+
+Après une modification des modèles ou de leur placement, refaire dans l'ordre :
+
+```bash
+python blender/assets.py      # modèles -> assets.glb
+node blender/dump.js          # positions des objets dans la page -> blender/placement.json (Playwright)
+python blender/terrain.py     # sol -> ground.jpg (environ 2 min)
+```
+
+Puis augmenter les numéros `?v=` de `assets.glb` et `ground.jpg` dans `index.html`, pour que les navigateurs ne gardent pas l'ancienne version en cache.

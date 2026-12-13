@@ -93,7 +93,7 @@ const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t
 const LAKE={x:14,z:-26,r:9},HILL={x:-24,z:-30},FIRE={x:0,z:-9},MOUND={x:9,z:-1,h:3},BOUND=52;
 function H(x,z){
   let y=1.6+Math.sin(x*.07)*Math.cos(z*.06)*1.1+Math.sin(x*.19+z*.11)*.4+Math.cos(z*.23-x*.05)*.25;
-  const r=Math.hypot(x,z);y+=Math.max(0,r-40)**2*.04;
+  const r=Math.hypot(x,z);y+=11*sm(38,64,r); // bord de vallée : colline basse, le ciel reste visible
   y+=4*Math.exp(-((x-HILL.x)**2+(z-HILL.z)**2)/160);
   y+=MOUND.h*(1-sm(2.2,9,Math.hypot(x-MOUND.x,z-MOUND.z)));
   const d=Math.hypot(x-LAKE.x,z-LAKE.z),t=sm(LAKE.r-1,LAKE.r+3,d);
@@ -105,7 +105,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
 document.body.prepend(renderer.domElement);
 const scene=new T.Scene();
-const FOG=0xe39a7e;scene.fog=new T.FogExp2(FOG,.02);
+const FOG=0xe39a7e,FOGD=.016;scene.fog=new T.FogExp2(FOG,FOGD);
 const camera=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,400);
 const rig=new T.Group();rig.add(camera);scene.add(rig);
 const stereo=new T.StereoCamera();stereo.aspect=.5;stereo.eyeSep=.064;
@@ -120,6 +120,16 @@ const sky=new T.Mesh(new T.SphereGeometry(300,32,16),new T.ShaderMaterial({side:
  vec3 c=mix(hor,mid,smoothstep(0.,.18,h));c=mix(c,top,smoothstep(.15,.6,h));
  float d=max(dot(normalize(v),s),0.);c+=vec3(1.,.7,.35)*pow(d,40.)*.9+vec3(1.,.95,.8)*smoothstep(.9985,.9992,d);
  if(h<0.)c=mix(hor,vec3(.6,.4,.4),min(1.,-h*4.));gl_FragColor=vec4(c,1.);}`}));scene.add(sky);
+// montagnes à l'horizon : rangées en silhouette, de plus en plus proches de la couleur du ciel
+{const layers=[[95,14,30,0xb9786c,0x8a5a5e,1.3],[160,24,52,0xd99882,0xb47c78,2.1],[240,34,80,0xf0b48c,0xdc9c86,3.7]];
+ for(const[R,h0,h1,top,bot,sd]of layers){const N=180,p=[],c=[],idx=[],ct=new T.Color(top),cb=new T.Color(bot);
+  for(let i=0;i<=N;i++){const a=i/N*Math.PI*2;
+   // crêtes : somme de sinus, pics plus marqués vers le soleil couchant
+   let n=.5+.25*Math.sin(a*3+sd)+.15*Math.sin(a*7.3+sd*2)+.08*Math.sin(a*17.1+sd*5)+.04*Math.sin(a*41+sd);
+   const y=h0+(h1-h0)*Math.max(0,n);p.push(Math.cos(a)*R,-8,Math.sin(a)*R,Math.cos(a)*R,y,Math.sin(a)*R);
+   c.push(cb.r,cb.g,cb.b,ct.r,ct.g,ct.b);if(i<N)idx.push(i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(idx);
+  const m=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide,depthWrite:true}));m.renderOrder=-1;scene.add(m)}}
 // étoiles naissantes
 {const g=new T.BufferGeometry(),p=[];for(let i=0;i<400;i++){const a=rnd()*6.28,e=.35+rnd()*1.2;p.push(Math.cos(a)*Math.cos(e)*280,Math.sin(e)*280,Math.sin(a)*Math.cos(e)*280)}
  g.setAttribute('position',new T.Float32BufferAttribute(p,3));scene.add(new T.Points(g,new T.PointsMaterial({color:0xffffff,size:1.3,fog:false,transparent:true,opacity:.7})))}
@@ -135,7 +145,10 @@ const sun=new T.DirectionalLight(0xffb27a,1.1);sun.position.copy(sunDir).multipl
   if(y<.35)c.set(0xd2b67e);else if(y>5)c.set(0x8a8478);else c.setHSL(.24+rnd()*.06,.45+rnd()*.15,.28+y*.02+rnd()*.05);
   col.push(c.r,c.g,c.b)}
  g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.computeVertexNormals();
- scene.add(new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,flatShading:true})))}
+ const terrain=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,flatShading:true}));scene.add(terrain);
+ // sol calculé dans Blender (blender/terrain.py) : couleurs, sentiers, ombres du soleil couchant, lueur du feu
+ new T.TextureLoader().load('ground.jpg?v=1',tex=>{tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  terrain.material=new T.MeshBasicMaterial({map:tex})},undefined,()=>console.warn('ground.jpg non chargé, couleurs simples gardées'))}
 
 // lac
 const water=new T.Mesh(new T.PlaneGeometry(40,40,30,30).rotateX(-Math.PI/2),new T.MeshPhongMaterial({color:0x3d6ea8,specular:0xffd0a0,shininess:80,flatShading:true,transparent:true,opacity:.88,side:T.DoubleSide}));
@@ -147,6 +160,16 @@ const free=(x,z,m)=>{if(Math.hypot(x,z)<4||Math.hypot(x-MOUND.x,z-MOUND.z)<7||Ma
 
 // emplacements gardés pour y mettre les modèles Blender (assets.glb)
 const PL={trees:[],rocks:[],bushes:[],old:[],logs:[],menhirs:[]};
+// vent : les sommets se balancent d'autant plus qu'ils sont hauts (calcul sur la carte graphique)
+const windT={value:0};
+function windy(m,amp){m.onBeforeCompile=sh=>{sh.uniforms.uT=windT;sh.uniforms.uA={value:amp};
+ sh.vertexShader='uniform float uT;uniform float uA;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ float hh=max(position.y,0.);vec2 ph=vec2(0.);
+ #ifdef USE_INSTANCING
+ ph=instanceMatrix[3].xz;
+ #endif
+ float sw=sin(uT*1.6+ph.x*.31+ph.y*.23)+.35*sin(uT*3.7+ph.x*.9-ph.y*.6);
+ transformed.xz+=vec2(sw,sw*.5)*uA*hh*hh;`)};return m}
 // densité de forêt : bosquets et lisière dense, prairies dégagées pour voir loin et circuler
 const GROVES=[[-31,9,11],[26,16,10],[-6,-40,8],[33,-8,8],[-40,-12,9],[4,31,11],[-17,30,8]];
 function treeDens(x,z){const r=Math.hypot(x,z);let d=sm(38,47,r)*.9;
@@ -228,13 +251,13 @@ function loadGLB(url){return fetch(url).then(r=>{if(!r.ok)throw Error(r.status);
   div=c.v instanceof Float32Array?1:c.v instanceof Uint16Array?65535:255;
   for(let i=0;i<n;i++)for(let e=0;e<3;e++)col[i*3+e]=toS(c.v[i*c.k+e]/div);
   g.setAttribute('position',new T.BufferAttribute(acc(p.attributes.POSITION).v,3));g.setAttribute('color',new T.BufferAttribute(col,3));
-  g.setIndex([...acc(p.indices).v]);const f=g.toNonIndexed();f.computeVertexNormals();out[m.name]=f}
+  g.setIndex([...acc(p.indices).v]);const f=g.toNonIndexed();f.computeVertexNormals();f.name=m.name;out[m.name]=f}
  return out})}
 function useBlender(G){
  const mat=(o)=>new T.MeshLambertMaterial(Object.assign({vertexColors:true},o)),m=new T.Matrix4(),q=new T.Quaternion(),v=new T.Vector3(),sv=new T.Vector3(),c=new T.Color();
  const inst=(geo,list,mt,fn)=>{if(!list.length)return;const im=new T.InstancedMesh(geo,mt,list.length);
   list.forEach((p,i)=>{fn(p,v,q,sv,c);m.compose(v,q,sv);im.setMatrixAt(i,m);im.setColorAt(i,c)});scene.add(im)};
- const yaw=(qq,a)=>qq.setFromAxisAngle(Y0,a),Y0=new T.Vector3(0,1,0),solid=mat(),soft=mat({side:T.DoubleSide});
+ const yaw=(qq,a)=>qq.setFromAxisAngle(Y0,a),Y0=new T.Vector3(0,1,0),solid=mat(),soft=windy(mat({side:T.DoubleSide}),.08),treeMat=windy(mat(),.003);
  PL.old.forEach(o=>scene.remove(o));
  // arbres : 2 sapins et 1 feuillu, teinte et taille variées
  // espèces regroupées par zone : résineux d'un côté (et en lisière), feuillus de l'autre
@@ -242,7 +265,7 @@ function useBlender(G){
  PL.trees.forEach(p=>{const zone=Math.sin(p.x*.055+1.3)+Math.cos(p.z*.05-.4)*.8+(hsh(p.x,p.z,1)-.5)*.8-sm(40,48,Math.hypot(p.x,p.z))*1.5,h=hsh(p.x,p.z,2);
   kinds[zone<0?(h<.45?0:h<.8?1:2):(h<.4?3:h<.75?4:5)].push(p)});
  const tilt=new T.Quaternion(),ax=new T.Vector3();
- TREES.forEach((n,k)=>inst(G[n],kinds[k],solid,(p,v,q,s,c)=>{v.set(p.x,p.y-.08,p.z);yaw(q,p.r);
+ TREES.forEach((n,k)=>inst(G[n],kinds[k],treeMat,(p,v,q,s,c)=>{v.set(p.x,p.y-.08,p.z);yaw(q,p.r);
   const a=hsh(p.x,p.z,3)*6.28;tilt.setFromAxisAngle(ax.set(Math.cos(a),0,Math.sin(a)),(hsh(p.x,p.z,4)-.5)*.1);q.premultiply(tilt);
   s.setScalar(p.s*(k<3?.9:1));const h=hsh(p.x,p.z,5);c.setRGB(.88+h*.24,.92+h*.14,.88+(1-h)*.14)}));
  // rochers (2 formes) et buissons
@@ -264,7 +287,7 @@ function useBlender(G){
  PL.logs.forEach(([o,r,l])=>{o.geometry=lg;o.material=solid;o.scale.set(r,l,r)});
 }
 // ?v= : changer le numéro à chaque nouvelle version de assets.glb (évite l'ancien fichier en cache)
-loadGLB('assets.glb?v=3').then(useBlender).catch(e=>console.warn('Modèles Blender non chargés, formes simples gardées',e));
+loadGLB('assets.glb?v=3').then(G=>{useBlender(G);window.vallee={scene,FIRE,fireY,ready:true}}).catch(e=>console.warn('Modèles Blender non chargés, formes simples gardées',e));
 
 // texture ronde pour particules
 const dot=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
@@ -458,7 +481,7 @@ function waterStep(dt,hx,hz){
 }
 function underwater(dt){
  camera.getWorldPosition(camW);const u=inWater&&camW.y<.02;
- if(u!==under){under=u;scene.fog.color.set(u?0x0d4a6e:FOG);scene.fog.density=u?.11:.02;water.material.opacity=u?.97:.88;bubbles.visible=u;sky.visible=!u;
+ if(u!==under){under=u;scene.fog.color.set(u?0x0d4a6e:FOG);scene.fog.density=u?.11:FOGD;water.material.opacity=u?.97:.88;bubbles.visible=u;sky.visible=!u;
   if(u)for(let i=0;i<BUB;i++)bubP.set([camW.x+(rnd()-.5)*2,camW.y-rnd()*1.5,camW.z+(rnd()-.5)*2],i*3)}
  if(u){for(let i=0;i<BUB;i++){bubP[i*3+1]+=dt*(.4+(i%5)*.15);bubP[i*3]+=Math.sin(t*3+i)*dt*.1;
    if(bubP[i*3+1]>0){bubP.set([camW.x+(rnd()-.5)*2,camW.y-1-rnd(),camW.z+(rnd()-.5)*2],i*3)}}bubG.attributes.position.needsUpdate=true}
@@ -501,6 +524,7 @@ function tick(w,h){
  rig.updateMatrixWorld(true);interact(dt);safety(dt);
  if(hudTime>0){hudTime-=dt;hud.material.opacity=Math.min(1,hudTime*2)}
  // animations
+ windT.value=t;
  for(let i=0;i<wp.count;i++){const x=wp.getX(i),z=wp.getZ(i);wp.setY(i,Math.sin(x*.9+t*1.3)*.04+Math.cos(z*1.1+t)*.04)}wp.needsUpdate=true;
  flames.forEach((f,i)=>{const s=(1+Math.sin(t*12+i*2)*.08+Math.sin(t*23+i)*.05)*(1+fireBoost*.7);f.scale.set(1/s*(1+fireBoost*.3),s,1/s*(1+fireBoost*.3));f.rotation.y+=dt*(1+i)});
  fireLight.intensity=2+Math.sin(t*13)*.25+Math.sin(t*29)*.15+fireBoost*2.5;sparkT+=dt*(.7+fireBoost*2.5);fireBoost=Math.max(0,fireBoost-dt*.6);
