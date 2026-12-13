@@ -40,6 +40,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <p>Une vallée au coucher du soleil, avec une forêt, un lac, un feu de camp et un cercle de pierres sur la colline. À explorer à pied avec votre casque VR.</p>
   <ul>
     <li><b>Regarder</b> : tournez simplement la tête.</li>
+    <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) et touchez l'écran. « Retour au feu » vous ramène au campement.</li>
     <li><b>Marcher</b> : marchez sur place, en levant bien les pieds. Chaque pas vous fait avancer dans la direction où vous regardez. Arrêtez de piétiner pour vous arrêter.</li>
     <li><b>Marche automatique</b> (si besoin) : touchez l'écran, ou regardez vos pieds une seconde, pour avancer ou s'arrêter sans piétiner.</li>
     <li><b>VR dans ma pièce</b> (Android) : la caméra arrière suit vos déplacements réels. Le capot avant du casque doit laisser la caméra à découvert. Démarrez debout, au milieu d'un espace dégagé. Touchez l'écran pour la marche automatique, et utilisez le bouton Retour d'Android pour quitter.</li>
@@ -72,7 +73,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="13" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 13 · 13 décembre 2026</p>
+  <p id="ver" data-v="14" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 14 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -375,7 +376,7 @@ cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performanc
 cv.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.px,dy=e.clientY-down.py;down.px=e.clientX;down.py=e.clientY;
  if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>10)down.moved=true;
  if(!gyro&&down.moved){P.yaw+=dx*.005;P.pitch=Math.max(-1.4,Math.min(1.4,P.pitch+dy*.005))}});
-addEventListener('pointerup',()=>{clearTimeout(cv._lp);if(down&&!down.moved&&!down.long&&mode!=='menu')toggleWalk();down=null});
+addEventListener('pointerup',()=>{clearTimeout(cv._lp);if(down&&!down.moved&&!down.long&&mode!=='menu'&&!uiTap())toggleWalk();down=null});
 const keys={};
 addEventListener('keydown',e=>{keys[e.code]=true;if(mode!=='menu'&&(e.code==='Space'||e.code==='Enter'||e.code==='MediaPlayPause'||e.code==='AudioVolumeUp')){e.preventDefault();toggleWalk()}});
 addEventListener('keyup',e=>keys[e.code]=false);
@@ -428,6 +429,82 @@ function groundY(x,z){const pr=scene.userData.pier;if(x>pr.x0&&x<pr.x1&&z>pr.z0&
 function move(dx,dz){const nx=P.x+dx,nz=P.z+dz;
  if(!blocked(nx,nz)){P.x=nx;P.z=nz;return true}
  if(!blocked(nx,P.z)){P.x=nx;return true}if(!blocked(P.x,nz)){P.z=nz;return true}return false}
+
+// ---------- panneau de téléportation (baisser la tête) et carte ----------
+// Comme dans le jeu urbain : en baissant la tête, un panneau apparaît devant soi. On vise un bouton du regard
+// (il devient jaune) et on touche l'écran. La carte montre la vallée vue de dessus ; on vise un endroit
+// (anneau jaune, rouge si impossible) et on touche l'écran pour s'y téléporter.
+const uiMat=o=>new T.MeshBasicMaterial(Object.assign({fog:false,transparent:true,depthTest:false},o));
+const BTN_OFF=0x1f2a36,BTN_ON=0xe0a21a;
+function makeBtn(label,w,h){const c=document.createElement('canvas');c.width=Math.round(256*w/h);c.height=256;
+ const g=c.getContext('2d');g.fillStyle='#fff';g.font='bold 120px Trebuchet MS,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(label,c.width/2,136);
+ const bg=new T.Mesh(new T.PlaneGeometry(w,h),uiMat({color:BTN_OFF,opacity:.92})),fg=new T.Mesh(new T.PlaneGeometry(w,h),uiMat({map:new T.CanvasTexture(c)}));
+ fg.position.z=.001;bg.add(fg);bg.renderOrder=11;fg.renderOrder=12;return bg}
+const panelUI=new T.Group();panelUI.visible=false;scene.add(panelUI);
+const panelBg=new T.Mesh(new T.PlaneGeometry(.54,.13),uiMat({color:0x0e141c,opacity:.8}));panelBg.renderOrder=10;panelUI.add(panelBg);
+const uiBtns=[makeBtn('Retour au feu',.25,.08),makeBtn('Carte',.25,.08)];
+uiBtns[0].position.x=-.13;uiBtns[0].userData.act=()=>teleport(FIRE.x+2.6,FIRE.z+1.5);
+uiBtns[1].position.x=.13;uiBtns[1].userData.act=()=>openMap();
+uiBtns.forEach(b=>panelUI.add(b));
+// carte : vue de dessus rendue à l'ouverture, nord en haut
+const MAP_E=54,MAP_S=.72;
+const mapRT=new T.WebGLRenderTarget(1024,1024),mapCam=new T.OrthographicCamera(-MAP_E,MAP_E,MAP_E,-MAP_E,1,300);
+mapCam.position.set(0,120,0);mapCam.up.set(0,0,-1);mapCam.lookAt(0,0,0);mapCam.updateMatrixWorld();
+const mapUI=new T.Group();mapUI.visible=false;scene.add(mapUI);
+const mapFrame=new T.Mesh(new T.PlaneGeometry(MAP_S+.04,MAP_S+.13),uiMat({color:0x0e141c,opacity:.92}));mapFrame.position.y=-.035;mapFrame.renderOrder=10;mapUI.add(mapFrame);
+const mapPlane=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:mapRT.texture}));mapPlane.renderOrder=11;mapUI.add(mapPlane);
+// noms des lieux, par-dessus l'image
+const toMap=(x,z,o)=>o.set(x/MAP_E*MAP_S/2,-z/MAP_E*MAP_S/2,.002);
+{const c=document.createElement('canvas');c.width=c.height=1024;const g=c.getContext('2d');g.font='bold 46px Trebuchet MS,sans-serif';g.textAlign='center';g.lineJoin='round';
+ const pr=scene.userData.pier,lab=(t,x,z,dy)=>{const px=(x/MAP_E+1)/2*1024,py=(z/MAP_E+1)/2*1024+(dy||0);g.lineWidth=8;g.strokeStyle='rgba(20,14,30,.85)';g.strokeText(t,px,py);g.fillStyle='#fff4e6';g.fillText(t,px,py)};
+ lab('Feu de camp',FIRE.x,FIRE.z,-34);lab('Lac',LAKE.x,LAKE.z,12);lab('Menhirs',HILL.x,HILL.z,-64);lab('Belvédère',MOUND.x,MOUND.z,-40);lab('Ponton',(pr.x0+pr.x1)/2,pr.z0,-18);
+ const t=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:new T.CanvasTexture(c)}));t.position.z=.001;t.renderOrder=12;mapUI.add(t)}
+const meDot=new T.Mesh(new T.CircleGeometry(.012,24),uiMat({color:0x2f8cff}));meDot.renderOrder=13;mapUI.add(meDot);
+{const g=new T.BufferGeometry().setFromPoints([new T.Vector3(-.009,.009,0),new T.Vector3(.009,.009,0),new T.Vector3(0,.034,0)]);const d=new T.Mesh(g,uiMat({color:0x2f8cff,side:T.DoubleSide}));d.renderOrder=13;meDot.add(d)}
+const aim=new T.Mesh(new T.RingGeometry(.012,.019,24),uiMat({color:0xffcf3a}));aim.renderOrder=14;aim.visible=false;mapUI.add(aim);
+const mapClose=makeBtn('Fermer',.18,.065);mapClose.position.set(0,-MAP_S/2-.05,0);mapClose.userData.act=()=>closeMap();mapUI.add(mapClose);
+let uiShown=false,uiYaw=0,uiHover=null,mapAim=null,mapDirty=false;
+const _uf=new T.Vector3(),_uh=new T.Vector3(),_ut=new T.Vector3(),uiRay=new T.Raycaster();
+function openMap(){mapDirty=true;mapUI.visible=true;panelUI.visible=uiShown=false;P.walk=false;
+ const f=_ut.set(_uf.x,0,_uf.z);uiYaw=f.lengthSq()>1e-4?Math.atan2(f.x,f.z):uiYaw}
+function closeMap(){mapUI.visible=false;aim.visible=false;mapAim=null}
+function renderMap(){mapDirty=false; // vue de dessus sans ciel, sans brouillard ni éléments attachés à la tête
+ const hide=[rig,panelUI,mapUI,sky];scene.traverse(o=>{if(o.material&&o.material.fog===false&&o.visible)hide.push(o)});
+ const vis=hide.map(o=>o.visible);hide.forEach(o=>o.visible=false);const fd=scene.fog.density;scene.fog.density=0;
+ const prev=renderer.getRenderTarget(),cc=renderer.getClearColor(new T.Color()).getHex();
+ renderer.setScissorTest(false);renderer.setRenderTarget(mapRT);renderer.setViewport(0,0,1024,1024);renderer.setClearColor(0x2a3a2a,1);renderer.clear();renderer.render(scene,mapCam);
+ renderer.setRenderTarget(prev);renderer.setClearColor(cc,1);scene.fog.density=fd;hide.forEach((o,i)=>o.visible=vis[i])}
+// fondu au noir pendant la téléportation
+const fadeM=new T.Mesh(new T.PlaneGeometry(4,4),new T.MeshBasicMaterial({color:0,transparent:true,opacity:0,depthTest:false,fog:false}));fadeM.position.z=-.3;fadeM.renderOrder=30;fadeM.visible=false;camera.add(fadeM);
+let fadeT=0;
+const canLand=(x,z)=>Math.hypot(x,z)<BOUND-1&&!blocked(x,z)&&!isWet(x,z);
+function teleport(x,z){if(!canLand(x,z)){say('Endroit inaccessible');return}
+ const ho=xrOn?headOff():{x:0,z:0};P.x=x-ho.x;P.z=z-ho.z;P.walk=false;
+ eyeY=groundY(x,z)+EYE;vy=0;inWater=false;fadeT=1;fadeM.visible=true;closeMap();panelUI.visible=uiShown=false}
+// à chaque image : apparition du panneau, bouton ou endroit visé
+function updateUI(){
+ camera.getWorldPosition(_uh);camera.getWorldDirection(_uf);uiHover=null;mapAim=null;
+ if(fadeT>0){fadeT=Math.max(0,fadeT-1/24);fadeM.material.opacity=Math.min(1,fadeT*1.6);fadeM.visible=fadeT>0}
+ if(mode!=='play'){panelUI.visible=uiShown=false;closeMap();return}
+ const place=(g,d,dy)=>{g.position.set(_uh.x+Math.sin(uiYaw)*d,_uh.y+dy,_uh.z+Math.cos(uiYaw)*d);g.lookAt(_uh);g.updateMatrixWorld(true)};
+ if(mapUI.visible){place(mapUI,.75,-.18);uiRay.set(_uh,_uf);
+  toMap(P.x,P.z,meDot.position);meDot.position.z=.003;meDot.rotation.z=Math.atan2(-_uf.x,-_uf.z);
+  const hit=uiRay.intersectObjects([mapPlane,mapClose],false)[0];
+  if(hit&&hit.object===mapClose){uiHover=mapClose;aim.visible=false}
+  else if(hit){const p=mapPlane.worldToLocal(hit.point.clone()),x=p.x/(MAP_S/2)*MAP_E,z=-p.y/(MAP_S/2)*MAP_E,ok=canLand(x,z);
+   aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
+  else aim.visible=false;
+  mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);return}
+ // le panneau apparaît quand on regarde nettement vers le bas, disparaît quand on relève la tête
+ if(!uiShown&&_uf.y<-.55){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
+ else if(uiShown&&_uf.y>-.3)uiShown=panelUI.visible=false;
+ if(!panelUI.visible)return;
+ place(panelUI,.55,-.5);uiRay.set(_uh,_uf);
+ const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit)uiHover=hit.object;
+ for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08:1)}}
+// un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
+function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
+ if(panelUI.visible&&uiHover){uiHover.userData.act();return true}return false}
 
 // ---------- boucle ----------
 const clock=new T.Clock();let gazeT=0,gazeLock=false,t=0,gy=H(0,0);
@@ -542,7 +619,7 @@ function tick(w,h){
  camera.getWorldDirection(fwd);const pitch=Math.asin(Math.max(-1,Math.min(1,fwd.y)));
  if(mode==='play'){
   // regard vers les pieds = marcher / s'arrêter
-  if(!xrOn&&pitch<-1.05&&!gazeLock){gazeT+=dt;setProg(Math.min(1,gazeT/1.1));if(gazeT>=1.1){toggleWalk();gazeLock=true;setProg(0)}}
+  if(!xrOn&&pitch<-1.05&&!gazeLock&&!mapUI.visible&&!uiHover){gazeT+=dt;setProg(Math.min(1,gazeT/1.1));if(gazeT>=1.1){toggleWalk();gazeLock=true;setProg(0)}}
   else{gazeT=0;setProg(0);if(pitch>-.8)gazeLock=false}
   // manette
   let ax=0,ay=0;const pads=navigator.getGamepads?navigator.getGamepads():[];
@@ -559,7 +636,7 @@ function tick(w,h){
  const ho=xrOn?headOff():{x:0,z:0};
  waterStep(dt,P.x+ho.x,P.z+ho.z);
  rig.position.set(P.x,eyeY+(xrOn||inWater?0:Math.sin(P.step)*.025),P.z);
- rig.updateMatrixWorld(true);interact(dt);safety(dt);
+ rig.updateMatrixWorld(true);interact(dt);safety(dt);updateUI();
  if(hudTime>0){hudTime-=dt;hud.material.opacity=Math.min(1,hudTime*2)}
  // animations
  windT.value=t;
@@ -575,7 +652,7 @@ function tick(w,h){
  for(let i=0;i<flagP.count;i++){const x=flagX[i]+.45;flagP.setZ(i,Math.sin(x*5-t*6)*.08*x)}flagP.needsUpdate=true;flagGeo.computeVertexNormals();
  const cr=scene.userData.crystal;cr.rotation.y+=dt;cr.position.y=H(HILL.x,HILL.z)+2.2+Math.sin(t*1.5)*.15;
  // rendu
- scene.updateMatrixWorld();underwater(dt);
+ scene.updateMatrixWorld();underwater(dt);if(mapDirty)renderMap();
  if(stereoOn&&mode==='play'){
   stereo.update(camera);
   // centre de chaque image placé devant chaque lentille (1 px CSS ≈ 0,159 mm sur Android)
@@ -754,7 +831,7 @@ roomBtn.onclick=async()=>{
   let rt=null,lost=-1e9;
   xrOn=true;stereoOn=true;mode='play';P.walk=false;menu.style.display='none';wantRecenter=true;xrP.set(0,0,0);
   try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
-  s.addEventListener('select',toggleWalk);
+  s.addEventListener('select',()=>{if(!uiTap())toggleWalk()});
   s.addEventListener('end',()=>{xrOn=false;xrRoll=0;quad.material.uniforms.rot.value=0;hands.forEach(h=>h.g.rotation.z=0);binding=null;hands.forEach(h=>{h.g.visible=false;h.init=false});curRT=null;renderer.xr.enabled=false;renderer.setRenderTarget(null);if(rt)rt.dispose();rt=null;camera.position.set(0,0,0);
    mode='menu';P.walk=false;stereoOn=true;menu.style.display='flex';msg.textContent='Session terminée.';
    setTimeout(()=>{resize();renderer.setAnimationLoop(()=>tick(VW(),VH()))},50)});
