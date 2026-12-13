@@ -30,8 +30,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
 #msg{font-size:14px;color:#ffe0b0;min-height:1.5em}
 #divider{position:fixed;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#000;z-index:3;display:none}
 #exit{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;display:none;background:#000a;color:#fff;font-size:20px;padding:4px 14px;min-height:36px;border-radius:10px}
-#rot{position:fixed;inset:0;z-index:6;display:none;align-items:center;justify-content:center;background:#1b1f3b;font-size:20px;padding:30px;text-align:center}
-@media (orientation:portrait){body.vr #rot{display:flex}}
+#stage{position:fixed;inset:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -75,7 +74,6 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
 </div>
 <div id="divider"></div>
 <button id="exit" aria-label="Quitter">×</button>
-<div id="rot">Tournez votre téléphone à l'horizontale</div>
 
 <script>
 window.onerror=function(m,u,l){var e=document.getElementById('msg');if(e){e.textContent='Erreur : '+m+' (ligne '+l+')';e.style.color='#fff';e.style.background='#a0303a';e.style.padding='6px 12px';e.style.borderRadius='8px'}};
@@ -103,7 +101,21 @@ function H(x,z){
 const renderer=new T.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
-document.body.prepend(renderer.domElement);
+// ---------- VR toujours en paysage ----------
+// Si le téléphone passe en vertical pendant la VR (rotation automatique, verrouillage refusé),
+// l'image est tournée d'un quart de tour : elle reste en paysage par rapport au téléphone, dans le casque.
+let forced=false,landAngle=90;
+const stage=document.createElement('div');stage.id='stage';document.body.prepend(stage);
+stage.append(renderer.domElement,document.getElementById('divider'),document.getElementById('exit'));
+const realAngle=()=>((((screen.orientation&&screen.orientation.angle)||window.orientation||0)%360)+360)%360;
+const VW=()=>forced?innerHeight:innerWidth,VH=()=>forced?innerWidth:innerHeight;
+function layout(){const a=realAngle();if(a===90||a===270)landAngle=a;
+ forced=stereoOn&&mode==='play'&&!xrOn&&innerHeight>innerWidth;
+ const st=stage.style;
+ if(forced){st.inset='auto';st.left=st.top='0';st.width=innerHeight+'px';st.height=innerWidth+'px';st.transformOrigin='0 0';
+  // angle 90 : le haut de l'image va vers le bord gauche du téléphone ; angle 270 : vers le bord droit
+  st.transform=landAngle===90?'translateY('+innerHeight+'px) rotate(-90deg)':'translateX('+innerWidth+'px) rotate(90deg)'}
+ else{st.inset='0';st.width=st.height=st.transform=st.left=st.top=''}}
 const scene=new T.Scene();
 const FOG=0xe39a7e,FOGD=.016;scene.fog=new T.FogExp2(FOG,FOGD);
 const camera=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,400);
@@ -317,7 +329,7 @@ function say(t){hudX.clearRect(0,0,512,128);hudX.fillStyle='rgba(20,20,40,.7)';h
 const P={x:0,z:0,walk:false,yaw:0,pitch:0,step:0},EYE=1.65,SPEED=1.7;
 let mode='menu',stereoOn=true,gyro=false,devQ=new T.Quaternion(),gotOri=false,wantRecenter=true;
 const zee=new T.Vector3(0,0,1),eu=new T.Euler(),q0=new T.Quaternion(),q1=new T.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
-const scrAngle=()=>((screen.orientation&&screen.orientation.angle)||window.orientation||0)*Math.PI/180;
+const scrAngle=()=>(forced?landAngle:realAngle())*Math.PI/180; // en paysage forcé, la tête suit comme en paysage
 addEventListener('deviceorientation',e=>{if(e.alpha==null)return;const r=Math.PI/180;
  eu.set(e.beta*r,e.alpha*r,-e.gamma*r,'YXZ');devQ.setFromEuler(eu);devQ.multiply(q1);devQ.multiply(q0.setFromAxisAngle(zee,-scrAngle()));gyro=gotOri=true});
 // détection des pas (marche sur place) avec l'accéléromètre
@@ -377,12 +389,12 @@ const setIpd=v=>{ipdMM=+v;ipdIn.value=v;ipdOut.textContent=v+' mm';try{localStor
 ipdIn.oninput=()=>setIpd(ipdIn.value);
 try{if(localStorage.vrIpd)setIpd(localStorage.vrIpd)}catch(e){}
 $('go').onclick=()=>enter(true);$('preview').onclick=()=>enter(false);
-$('exit').onclick=e=>{e.stopPropagation();mode='menu';P.walk=false;menu.style.display='flex';$('exit').style.display='none';$('divider').style.display='none';document.body.classList.remove('vr');
- try{document.exitFullscreen?.()}catch(e){}try{wake?.release()}catch(e){}};
+$('exit').onclick=e=>{e.stopPropagation();mode='menu';setTimeout(resize,0);P.walk=false;menu.style.display='flex';$('exit').style.display='none';$('divider').style.display='none';document.body.classList.remove('vr');
+ try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}try{wake?.release()}catch(e){}};
 $('exit').addEventListener('pointerdown',e=>e.stopPropagation());
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&mode==='play'){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
 
-function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.fov=stereoOn&&mode==='play'?85:70;camera.updateProjectionMatrix()}
+function resize(){layout();renderer.setSize(VW(),VH());camera.aspect=VW()/VH();camera.fov=stereoOn&&mode==='play'?85:70;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);
 
 // ---------- déplacement ----------
@@ -541,14 +553,14 @@ function tick(w,h){
  if(stereoOn&&mode==='play'){
   stereo.update(camera);
   // centre de chaque image placé devant chaque lentille (1 px CSS ≈ 0,159 mm sur Android)
-  const scale=w/Math.max(innerWidth,innerHeight),dpx=ipdMM/.159*scale,sh=Math.max(-w/4,Math.min(w/4,(w/2-dpx)/2));
+  const scale=w/Math.max(VW(),VH()),dpx=ipdMM/.159*scale,sh=Math.max(-w/4,Math.min(w/4,(w/2-dpx)/2));
   renderer.setClearColor(under?0x0d4a6e:0x000000,1);renderer.setScissorTest(false);
   if(curRT){renderer.setRenderTarget(curRT);curRT.scissorTest=false}renderer.clear();
   eye(sh,0,w/2,h,0,stereo.cameraL);eye(w/2-sh,0,w/2,h,w/2,stereo.cameraR);
   renderer.setScissorTest(false);
  }else{renderer.setClearColor(under?0x0d4a6e:0x000000,1);renderer.setViewport(0,0,w,h);renderer.render(scene,camera)}
 }
-renderer.setAnimationLoop(()=>tick(innerWidth,innerHeight));
+renderer.setAnimationLoop(()=>tick(VW(),VH()));
 
 // ---------- VR dans ma pièce : suivi de position par la caméra (WebXR + ARCore) ----------
 const roomBtn=$('room');
@@ -719,7 +731,7 @@ roomBtn.onclick=async()=>{
   s.addEventListener('select',toggleWalk);
   s.addEventListener('end',()=>{xrOn=false;binding=null;hands.forEach(h=>{h.g.visible=false;h.init=false});curRT=null;renderer.xr.enabled=false;renderer.setRenderTarget(null);if(rt)rt.dispose();rt=null;camera.position.set(0,0,0);
    mode='menu';P.walk=false;stereoOn=true;menu.style.display='flex';msg.textContent='Session terminée.';
-   setTimeout(()=>{resize();renderer.setAnimationLoop(()=>tick(innerWidth,innerHeight))},50)});
+   setTimeout(()=>{resize();renderer.setAnimationLoop(()=>tick(VW(),VH()))},50)});
   renderer.setAnimationLoop((time,frame)=>{
    if(!frame)return;
    try{
@@ -738,7 +750,7 @@ curRT=rt;tick(W,Hh);curRT=null;renderer.setRenderTarget(null);
    }catch(err){renderer.xr.enabled=true;if(!window._xe){window._xe=1;msg.textContent='Erreur pièce : '+err.message;say('Erreur : '+String(err.message).slice(0,22))}}
   });
   say('Déplacez-vous dans la pièce');
- }catch(err){msg.textContent='Mode pièce impossible : '+(err.message||err);renderer.xr.enabled=false;renderer.setAnimationLoop(()=>tick(innerWidth,innerHeight))}
+ }catch(err){msg.textContent='Mode pièce impossible : '+(err.message||err);renderer.xr.enabled=false;renderer.setAnimationLoop(()=>tick(VW(),VH()))}
 };
 }
 </script>
