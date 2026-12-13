@@ -72,8 +72,17 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 9 · 13 décembre 2026</p>
+  <p id="ver" data-v="10" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 10 · 13 décembre 2026</p>
 </div>
+<script>
+// Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
+// On demande la page en ligne sans cache ; si sa version est plus récente, on la charge.
+(function(){var cur=+document.getElementById('ver').dataset.v;if(location.protocol.indexOf('http')!==0||!window.fetch)return;
+ fetch(location.pathname+'?nc='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
+  var m=/id="ver" data-v="(\d+)"/.exec(t),v=m?+m[1]:0;
+  if(v>cur&&sessionStorage.getItem('vRel')!==String(v)){sessionStorage.setItem('vRel',v);location.replace(location.pathname+'?v='+v)}
+ }).catch(function(){})})();
+</script>
 <div id="divider"></div>
 <button id="exit" aria-label="Quitter">×</button>
 

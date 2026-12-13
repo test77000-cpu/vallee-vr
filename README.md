@@ -34,4 +34,4 @@ Puis augmenter les numéros `?v=` de `assets.glb` et `ground.jpg` dans `index.ht
 
 ## Version
 
-Le numéro de version s'affiche en bas du menu (`<p id="ver">` dans `index.html`). L'augmenter à chaque mise en ligne.
+Le numéro de version s'affiche en bas du menu (`<p id="ver" data-v="…">` dans `index.html`). L'augmenter à chaque mise en ligne (texte et `data-v`) : à l'ouverture, la page compare son numéro avec celui de la page en ligne et se recharge si une version plus récente existe, ce qui évite l'ancienne version gardée en cache.
