@@ -50,6 +50,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <div class="row" id="handsRow" hidden style="align-items:center">
     <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="handsOn" checked style="width:22px;height:22px"> Voir mes mains (mode pièce)</label>
     <span id="handsSt" style="font-size:14px;opacity:.9">chargement…</span>
+    <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="pipOn" checked style="width:22px;height:22px"> Petite vidéo de la caméra (mode pièce)</label>
   </div>
   <div class="row" id="limRow" hidden style="align-items:center">
     <label for="lim">Limite de sécurité (mode pièce) :</label>
@@ -73,7 +74,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="14" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 14 · 13 décembre 2026</p>
+  <p id="ver" data-v="15" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 15 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -411,6 +412,8 @@ const ipdIn=$('ipd'),ipdOut=$('ipdV');
 const setIpd=v=>{ipdMM=+v;ipdIn.value=v;ipdOut.textContent=v+' mm';try{localStorage.vrIpd=v}catch(e){}};
 ipdIn.oninput=()=>setIpd(ipdIn.value);
 try{if(localStorage.vrIpd)setIpd(localStorage.vrIpd)}catch(e){}
+try{if(localStorage.vrPip==='0')$('pipOn').checked=false}catch(e){}
+$('pipOn').onchange=e=>{try{localStorage.vrPip=e.target.checked?'1':'0'}catch(_){}};
 $('go').onclick=()=>enter(true);$('preview').onclick=()=>enter(false);
 $('exit').onclick=e=>{e.stopPropagation();mode='menu';setTimeout(resize,0);P.walk=false;menu.style.display='flex';$('exit').style.display='none';$('divider').style.display='none';document.body.classList.remove('vr');
  try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}catch(e){}try{wake?.release()}catch(e){}};
@@ -671,9 +674,18 @@ if(navigator.xr&&navigator.xr.isSessionSupported)navigator.xr.isSessionSupported
 // écran plein pour afficher l'image stéréo par-dessus la caméra
 const quadScene=new T.Scene(),qCam=new T.PerspectiveCamera();
 const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
- uniforms:{map:{value:null},rot:{value:0}},
+ uniforms:{map:{value:null},rot:{value:0},cam:{value:null},camOn:{value:0},asp:{value:1}},
  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:'varying vec2 u;uniform sampler2D map;uniform float rot;void main(){vec2 t=u;if(rot>.5&&rot<1.5)t=vec2(1.-u.y,u.x);else if(rot>1.5)t=vec2(u.y,1.-u.x);gl_FragColor=vec4(texture2D(map,t).rgb,1.);}'}));
+ // rot : image paysage posée tournée (écran resté vertical). camOn : petite vidéo de la caméra en haut à droite
+ // de chaque œil (15 % de la largeur, deux fois plus petite que dans le jeu urbain), avec un liseré clair.
+ fragmentShader:`varying vec2 u;uniform sampler2D map,cam;uniform float rot,camOn,asp;
+void main(){vec2 t=u;if(rot>.5&&rot<1.5)t=vec2(1.-u.y,u.x);else if(rot>1.5)t=vec2(u.y,1.-u.x);
+ vec3 col=texture2D(map,t).rgb;
+ if(camOn>.5){vec2 e=vec2(fract(t.x*2.),t.y);float w=.15,h=w*asp*9./16.,b=.004;vec2 o=vec2(.62,.88-h),r=(e-o)/vec2(w,h);
+  if(e.x>o.x-b&&e.x<o.x+w+b&&e.y>o.y-b*asp&&e.y<o.y+h+b*asp){
+   if(r.x>=0.&&r.x<=1.&&r.y>=0.&&r.y<=1.){vec2 c=r;if(rot>.5&&rot<1.5)c=vec2(r.y,1.-r.x);else if(rot>1.5)c=vec2(1.-r.y,r.x);col=texture2D(cam,c).rgb;}
+   else col=vec3(.85);}}
+ gl_FragColor=vec4(col,1.);}`}));
 quad.frustumCulled=false;quadScene.add(quad);
 // ---------- mains virtuelles (MediaPipe Hand Landmarker sur l'image de la caméra) ----------
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -695,6 +707,15 @@ const hands=[0,1].map(()=>{const g=new T.Group();g.visible=false;camera.add(g);
  const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);g.add(m);return m});
  const b=BONES.map(()=>{const m=new T.Mesh(boneG,handMat);g.add(m);return m});
  return{g,j,b,seen:0,init:false}});
+// petite vidéo de la caméra (mode pièce) : l'image caméra copiée dans une texture à chaque image
+let pipRT=null,pipLast=-1e9;
+function copyPip(pose,portrait){
+ if(!$('pipOn').checked||!pose||!binding)return;const view=pose.views[0];if(!view||!view.camera)return;
+ const raw=binding.getCameraImage(view.camera);if(!raw)return;
+ const w=portrait?216:384,h=portrait?384:216;if(!pipRT||pipRT.width!==w){if(pipRT)pipRT.dispose();pipRT=new T.WebGLRenderTarget(w,h,{depthBuffer:false})}
+ const pr=renderer.properties.get(camTex);pr.__webglTexture=raw;pr.__webglInit=true;
+ camMat.uniforms.map.value=camTex;renderer.setRenderTarget(pipRT);renderer.render(camQuadScene,qCam);renderer.setRenderTarget(null);
+ quad.material.uniforms.cam.value=pipRT.texture;pipLast=performance.now()}
 const camTex=new T.Texture(),CW=384,CH=216,camRT=new T.WebGLRenderTarget(CW,CH),camBuf=new Uint8Array(CW*CH*4),camImg=new ImageData(CW,CH);
 const camQuadScene=new T.Scene(),camMat=quad.material.clone();camQuadScene.add(new T.Mesh(quad.geometry,camMat));camQuadScene.children[0].frustumCulled=false;
 const tv=new T.Vector3(),Yv=new T.Vector3(0,1,0);
@@ -853,6 +874,8 @@ roomBtn.onclick=async()=>{
    // 1) la vallée en deux vues dans une image cachée
    renderer.xr.enabled=false;
    try{detectHands(frame,pose)}catch(e){if(!handsWarned){handsWarned=true;say('Mains : '+String(e.message).slice(0,20))}}
+   try{copyPip(pose,Hh>W)}catch(e){pipLast=-1e9}
+   quad.material.uniforms.camOn.value=$('pipOn').checked&&performance.now()-pipLast<500?1:0;quad.material.uniforms.asp.value=(RW/2)/RH;
 curRT=rt;tick(RW,RH);curRT=null;renderer.setRenderTarget(null);
    // 2) cette image posée sur tout l'écran XR, par-dessus la caméra
    renderer.xr.enabled=true;quad.material.uniforms.map.value=rt.texture;renderer.render(quadScene,qCam);
