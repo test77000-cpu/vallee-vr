@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b1f3b">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Vallée au crépuscule VR</title>
 <meta name="claude:search" content="Scène de réalité virtuelle en écran partagé pour casque VR de smartphone, type Cardboard. On marche dans une vallée low-poly au coucher du soleil, avec forêt, lac, feu de camp, cercle de pierres et lucioles. Le gyroscope suit la tête ; on avance en touchant l'écran ou en regardant ses pieds.">
 <style>
@@ -74,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="17" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 17 · 13 décembre 2026</p>
+  <p id="ver" data-v="18" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 18 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -377,7 +378,8 @@ cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:performanc
 cv.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.px,dy=e.clientY-down.py;down.px=e.clientX;down.py=e.clientY;
  if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>10)down.moved=true;
  if(!gyro&&down.moved){P.yaw+=dx*.005;P.pitch=Math.max(-1.4,Math.min(1.4,P.pitch+dy*.005))}});
-addEventListener('pointerup',()=>{clearTimeout(cv._lp);if(down&&!down.moved&&!down.long&&mode!=='menu'&&!uiTap())toggleWalk();down=null});
+addEventListener('pointerup',()=>{clearTimeout(cv._lp);if(mode!=='menu'&&!xrOn)goFull(); // plein écran perdu : on le redemande au toucher
+ if(down&&!down.moved&&!down.long&&mode!=='menu'&&!uiTap())toggleWalk();down=null});
 const keys={};
 addEventListener('keydown',e=>{keys[e.code]=true;if(mode!=='menu'&&(e.code==='Space'||e.code==='Enter'||e.code==='MediaPlayPause'||e.code==='AudioVolumeUp')){e.preventDefault();toggleWalk()}});
 addEventListener('keyup',e=>keys[e.code]=false);
@@ -386,6 +388,10 @@ let padPrev=false;
 // ---------- menu ----------
 const $=id=>document.getElementById(id),menu=$('menu'),msg=$('msg');
 let wake=null;
+// plein écran : cache l'heure, le réseau et la batterie (et la barre de navigation d'Android)
+function goFull(){const d=document.documentElement;if(document.fullscreenElement||document.webkitFullscreenElement)return Promise.resolve();
+ try{const r=d.requestFullscreen?d.requestFullscreen({navigationUI:'hide'}):d.webkitRequestFullscreen?.();
+  return Promise.resolve(r).then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{})}catch(e){return Promise.resolve()}}
 async function enter(vr){
  msg.textContent='Lancement…';
  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
@@ -393,8 +399,7 @@ async function enter(vr){
  if(vr&&window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){
   try{const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')msg.textContent="Accès aux capteurs refusé : la vue suivra le doigt au lieu de la tête."}catch(e){}
   try{await DeviceMotionEvent.requestPermission?.()}catch(e){}}
- try{await document.documentElement.requestFullscreen?.()}catch(e){}
- try{await screen.orientation?.lock?.('landscape')}catch(e){}
+ await goFull();
  try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
  stereoOn=vr;mode='play';menu.style.display='none';$('exit').style.display='block';$('divider').style.display=vr?'block':'none';
  document.body.classList.toggle('vr',vr);wantRecenter=true;resize();
