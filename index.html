@@ -74,7 +74,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="16" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 16 · 13 décembre 2026</p>
+  <p id="ver" data-v="17" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 17 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -451,7 +451,7 @@ uiBtns[1].position.x=.13;uiBtns[1].userData.act=()=>openMap();
 uiBtns.forEach(b=>panelUI.add(b));
 // carte : vue de dessus rendue à l'ouverture, nord en haut
 const MAP_E=54,MAP_S=.72;
-const mapRT=new T.WebGLRenderTarget(1024,1024),mapCam=new T.OrthographicCamera(-MAP_E,MAP_E,MAP_E,-MAP_E,1,300);
+const mapRT=new T.WebGLRenderTarget(1024,1024,{minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true,anisotropy:4}),mapCam=new T.OrthographicCamera(-MAP_E,MAP_E,MAP_E,-MAP_E,1,300);
 mapCam.position.set(0,120,0);mapCam.up.set(0,0,-1);mapCam.lookAt(0,0,0);mapCam.updateMatrixWorld();
 const mapUI=new T.Group();mapUI.visible=false;scene.add(mapUI);
 const mapFrame=new T.Mesh(new T.PlaneGeometry(MAP_S+.04,MAP_S+.13),uiMat({color:0x0e141c,opacity:.92}));mapFrame.position.y=-.035;mapFrame.renderOrder=10;mapUI.add(mapFrame);
@@ -460,7 +460,7 @@ const mapPlane=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:mapRT.text
 const toMap=(x,z,o)=>o.set(x/MAP_E*MAP_S/2,-z/MAP_E*MAP_S/2,.002);
 {const c=document.createElement('canvas');c.width=c.height=1024;const g=c.getContext('2d');g.font='bold 46px Trebuchet MS,sans-serif';g.textAlign='center';g.lineJoin='round';
  const pr=scene.userData.pier,lab=(t,x,z,dy)=>{const px=(x/MAP_E+1)/2*1024,py=(z/MAP_E+1)/2*1024+(dy||0);g.lineWidth=8;g.strokeStyle='rgba(20,14,30,.85)';g.strokeText(t,px,py);g.fillStyle='#fff4e6';g.fillText(t,px,py)};
- lab('Feu de camp',FIRE.x,FIRE.z,-34);lab('Lac',LAKE.x,LAKE.z,12);lab('Menhirs',HILL.x,HILL.z,-64);lab('Belvédère',MOUND.x,MOUND.z,-40);lab('Ponton',(pr.x0+pr.x1)/2,pr.z0,-18);
+ lab('Feu de camp',FIRE.x,FIRE.z,-34);lab('Lac',LAKE.x+2,LAKE.z,16);lab('Menhirs',HILL.x,HILL.z,-64);g.textAlign='right';lab('Ponton',pr.x0-1,(pr.z0+pr.z1)/2,16);g.textAlign='left';lab('Belvédère',MOUND.x+2.2,MOUND.z,16);
  const t=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:new T.CanvasTexture(c)}));t.position.z=.001;t.renderOrder=12;mapUI.add(t)}
 const meDot=new T.Mesh(new T.CircleGeometry(.012,24),uiMat({color:0x2f8cff}));meDot.renderOrder=13;mapUI.add(meDot);
 {const g=new T.BufferGeometry().setFromPoints([new T.Vector3(-.009,.009,0),new T.Vector3(.009,.009,0),new T.Vector3(0,.034,0)]);const d=new T.Mesh(g,uiMat({color:0x2f8cff,side:T.DoubleSide}));d.renderOrder=13;meDot.add(d)}
@@ -471,11 +471,12 @@ const _uf=new T.Vector3(),_uh=new T.Vector3(),_ut=new T.Vector3(),uiRay=new T.Ra
 function openMap(){mapDirty=true;mapUI.visible=true;panelUI.visible=uiShown=false;P.walk=false;
  const f=_ut.set(_uf.x,0,_uf.z);uiYaw=f.lengthSq()>1e-4?Math.atan2(f.x,f.z):uiYaw}
 function closeMap(){mapUI.visible=false;aim.visible=false;mapAim=null}
+// (pas de setViewport ici : il multiplierait la taille par la densité de l'écran et ne montrerait qu'un coin de la vallée)
 function renderMap(){mapDirty=false; // vue de dessus sans ciel, sans brouillard ni éléments attachés à la tête
  const hide=[rig,panelUI,mapUI,sky];scene.traverse(o=>{if(o.material&&o.material.fog===false&&o.visible)hide.push(o)});
  const vis=hide.map(o=>o.visible);hide.forEach(o=>o.visible=false);const fd=scene.fog.density;scene.fog.density=0;
  const prev=renderer.getRenderTarget(),cc=renderer.getClearColor(new T.Color()).getHex();
- renderer.setScissorTest(false);renderer.setRenderTarget(mapRT);renderer.setViewport(0,0,1024,1024);renderer.setClearColor(0x2a3a2a,1);renderer.clear();renderer.render(scene,mapCam);
+ renderer.setScissorTest(false);renderer.setRenderTarget(mapRT);renderer.setClearColor(0x2a3a2a,1);renderer.clear();renderer.render(scene,mapCam);
  renderer.setRenderTarget(prev);renderer.setClearColor(cc,1);scene.fog.density=fd;hide.forEach((o,i)=>o.visible=vis[i])}
 // fondu au noir pendant la téléportation
 const fadeM=new T.Mesh(new T.PlaneGeometry(4,4),new T.MeshBasicMaterial({color:0,transparent:true,opacity:0,depthTest:false,fog:false}));fadeM.position.z=-.3;fadeM.renderOrder=30;fadeM.visible=false;camera.add(fadeM);
