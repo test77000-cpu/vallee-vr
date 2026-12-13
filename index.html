@@ -74,7 +74,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="15" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 15 · 13 décembre 2026</p>
+  <p id="ver" data-v="16" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 16 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -677,11 +677,11 @@ const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:f
  uniforms:{map:{value:null},rot:{value:0},cam:{value:null},camOn:{value:0},asp:{value:1}},
  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
  // rot : image paysage posée tournée (écran resté vertical). camOn : petite vidéo de la caméra en haut à droite
- // de chaque œil (15 % de la largeur, deux fois plus petite que dans le jeu urbain), avec un liseré clair.
+ // de l'œil droit seulement (vue en double sinon) (15 % de la largeur, deux fois plus petite que dans le jeu urbain), avec un liseré clair.
  fragmentShader:`varying vec2 u;uniform sampler2D map,cam;uniform float rot,camOn,asp;
 void main(){vec2 t=u;if(rot>.5&&rot<1.5)t=vec2(1.-u.y,u.x);else if(rot>1.5)t=vec2(u.y,1.-u.x);
  vec3 col=texture2D(map,t).rgb;
- if(camOn>.5){vec2 e=vec2(fract(t.x*2.),t.y);float w=.15,h=w*asp*9./16.,b=.004;vec2 o=vec2(.62,.88-h),r=(e-o)/vec2(w,h);
+ if(camOn>.5&&t.x>=.5){vec2 e=vec2(fract(t.x*2.),t.y);float w=.15,h=w*asp*9./16.,b=.004;vec2 o=vec2(.62,.88-h),r=(e-o)/vec2(w,h);
   if(e.x>o.x-b&&e.x<o.x+w+b&&e.y>o.y-b*asp&&e.y<o.y+h+b*asp){
    if(r.x>=0.&&r.x<=1.&&r.y>=0.&&r.y<=1.){vec2 c=r;if(rot>.5&&rot<1.5)c=vec2(r.y,1.-r.x);else if(rot>1.5)c=vec2(1.-r.y,r.x);col=texture2D(cam,c).rgb;}
    else col=vec3(.85);}}
