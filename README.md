@@ -31,3 +31,7 @@ python blender/terrain.py     # sol -> ground.jpg (environ 2 min)
 ```
 
 Puis augmenter les numéros `?v=` de `assets.glb` et `ground.jpg` dans `index.html`, pour que les navigateurs ne gardent pas l'ancienne version en cache.
+
+## Version
+
+Le numéro de version s'affiche en bas du menu (`<p id="ver">` dans `index.html`). L'augmenter à chaque mise en ligne.
