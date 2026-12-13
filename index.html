@@ -72,7 +72,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="12" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 12 · 13 décembre 2026</p>
+  <p id="ver" data-v="13" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 13 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -359,6 +359,8 @@ addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(!a
  if(armed&&d>stepThr&&now-lastStep>300){lastStep=now;armed=false;if(mode==='play'&&firstStep){firstStep=false;say('Pas détectés')}}
  if(d<stepThr*.3)armed=true});
 const Y=new T.Vector3(0,1,0),xrP=new T.Vector3(),xrQ=new T.Quaternion();let xrOn=false;
+// mode pièce avec un écran resté vertical : vue tournée d'un quart de tour (90 = haut du téléphone à gauche)
+let xrRoll=0;const rollQ=new T.Quaternion(),rollZ=new T.Vector3(0,0,1),phoneX=new T.Vector3();
 function headOff(){return new T.Vector3(camera.position.x,0,camera.position.z).applyAxisAngle(Y,rig.rotation.y)}
 function recenter(){ // regarde vers le feu de camp, sans changer de place
  const before=headOff();
@@ -531,7 +533,7 @@ function tick(w,h){
  const fk=wantForced();if(fk!==forced||fk&&gravAngle&&gravAngle!==landAngle||forced&&layoutKey!==forced+'|'+landAngle+'|'+innerWidth+'x'+innerHeight||!renderer.xr.isPresenting&&(renderer.getSize(szV).x!==VW()||szV.y!==VH())){resize();w=VW();h=VH()}
  const dt=Math.min(clock.getDelta(),.05);t+=dt;
  // orientation de la tête
- if(xrOn){camera.quaternion.copy(xrQ);camera.position.copy(xrP)}
+ if(xrOn){camera.quaternion.copy(xrQ);if(xrRoll)camera.quaternion.multiply(rollQ);camera.position.copy(xrP)}
  else if(gyro)camera.quaternion.copy(devQ);else camera.quaternion.setFromEuler(eu.set(-P.pitch,0,0,'YXZ'));
  if((gyro||xrOn)&&wantRecenter&&mode==='play'){recenter();wantRecenter=false}
  if(!gyro&&wantRecenter&&mode==='play'){P.yaw=0;wantRecenter=false}
@@ -592,9 +594,9 @@ if(navigator.xr&&navigator.xr.isSessionSupported)navigator.xr.isSessionSupported
 // écran plein pour afficher l'image stéréo par-dessus la caméra
 const quadScene=new T.Scene(),qCam=new T.PerspectiveCamera();
 const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
- uniforms:{map:{value:null}},
+ uniforms:{map:{value:null},rot:{value:0}},
  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:'varying vec2 u;uniform sampler2D map;void main(){gl_FragColor=vec4(texture2D(map,u).rgb,1.);}'}));
+ fragmentShader:'varying vec2 u;uniform sampler2D map;uniform float rot;void main(){vec2 t=u;if(rot>.5&&rot<1.5)t=vec2(1.-u.y,u.x);else if(rot>1.5)t=vec2(u.y,1.-u.x);gl_FragColor=vec4(texture2D(map,t).rgb,1.);}'}));
 quad.frustumCulled=false;quadScene.add(quad);
 // ---------- mains virtuelles (MediaPipe Hand Landmarker sur l'image de la caméra) ----------
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -753,7 +755,7 @@ roomBtn.onclick=async()=>{
   xrOn=true;stereoOn=true;mode='play';P.walk=false;menu.style.display='none';wantRecenter=true;xrP.set(0,0,0);
   try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
   s.addEventListener('select',toggleWalk);
-  s.addEventListener('end',()=>{xrOn=false;binding=null;hands.forEach(h=>{h.g.visible=false;h.init=false});curRT=null;renderer.xr.enabled=false;renderer.setRenderTarget(null);if(rt)rt.dispose();rt=null;camera.position.set(0,0,0);
+  s.addEventListener('end',()=>{xrOn=false;xrRoll=0;quad.material.uniforms.rot.value=0;hands.forEach(h=>h.g.rotation.z=0);binding=null;hands.forEach(h=>{h.g.visible=false;h.init=false});curRT=null;renderer.xr.enabled=false;renderer.setRenderTarget(null);if(rt)rt.dispose();rt=null;camera.position.set(0,0,0);
    mode='menu';P.walk=false;stereoOn=true;menu.style.display='flex';msg.textContent='Session terminée.';
    setTimeout(()=>{resize();renderer.setAnimationLoop(()=>tick(VW(),VH()))},50)});
   renderer.setAnimationLoop((time,frame)=>{
@@ -763,12 +765,18 @@ roomBtn.onclick=async()=>{
    if(pose){const p=pose.transform.position,o=pose.transform.orientation;xrP.set(p.x,p.y,p.z);xrQ.set(o.x,o.y,o.z,o.w);
     if(pose.emulatedPosition&&time-lost>4000){lost=time;say('Suivi perdu : plus de lumière ?')}}
    const L=s.renderState.baseLayer,W=L.framebufferWidth,Hh=L.framebufferHeight;
-   if(Math.abs(camera.aspect-W/Hh)>.001||camera.fov!==85){camera.aspect=W/Hh;camera.fov=85;camera.updateProjectionMatrix()}
-   if(!rt||rt.width!==W||rt.height!==Hh){if(rt)rt.dispose();rt=new T.WebGLRenderTarget(W,Hh)}
+   // écran de la session resté vertical : on calcule la vallée en paysage, puis on la pose tournée.
+   // Le côté vient du suivi : le bord droit de l'écran vertical pointe vers le haut = haut du téléphone à gauche.
+   if(Hh>W){if(pose){phoneX.set(1,0,0).applyQuaternion(xrQ);if(phoneX.y>.5)xrRoll=90;else if(phoneX.y<-.5)xrRoll=270}if(!xrRoll)xrRoll=90}else xrRoll=0;
+   rollQ.setFromAxisAngle(rollZ,-xrRoll*Math.PI/180);
+   hands.forEach(h=>h.g.rotation.z=xrRoll*Math.PI/180); // les mains sont repérées dans l'image verticale de la caméra
+   const RW=xrRoll?Hh:W,RH=xrRoll?W:Hh;quad.material.uniforms.rot.value=xrRoll===90?1:xrRoll===270?2:0;
+   if(Math.abs(camera.aspect-RW/RH)>.001||camera.fov!==85){camera.aspect=RW/RH;camera.fov=85;camera.updateProjectionMatrix()}
+   if(!rt||rt.width!==RW||rt.height!==RH){if(rt)rt.dispose();rt=new T.WebGLRenderTarget(RW,RH)}
    // 1) la vallée en deux vues dans une image cachée
    renderer.xr.enabled=false;
    try{detectHands(frame,pose)}catch(e){if(!handsWarned){handsWarned=true;say('Mains : '+String(e.message).slice(0,20))}}
-curRT=rt;tick(W,Hh);curRT=null;renderer.setRenderTarget(null);
+curRT=rt;tick(RW,RH);curRT=null;renderer.setRenderTarget(null);
    // 2) cette image posée sur tout l'écran XR, par-dessus la caméra
    renderer.xr.enabled=true;quad.material.uniforms.map.value=rt.texture;renderer.render(quadScene,qCam);
    }catch(err){renderer.xr.enabled=true;if(!window._xe){window._xe=1;msg.textContent='Erreur pièce : '+err.message;say('Erreur : '+String(err.message).slice(0,22))}}
