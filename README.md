@@ -18,6 +18,16 @@ python blender/preview.py   # facultatif : rend les arbres côte à côte dans b
 
 Si `assets.glb` ne peut pas être chargé, la page affiche les formes simples d'origine.
 
+## Animaux (Blender)
+
+La girafe, le cheval et le diplodocus sont modélisés par `blender/animals.py`, qui produit `animals.glb`. Chaque animal est un squelette d'articulations (hanches, genoux, cou, tête, queue) portant des pièces de corps. Chaque pièce est faite de formes simples fusionnées en une surface organique (remaillage par voxels), adoucie puis allégée. Le script ajoute ensuite les couleurs (robe, taches de la girafe, crinière, sabots) et l'occlusion ambiante calculée avec l'animal entier posé sur le sol. La page relit les articulations dans le fichier et les anime en marchant.
+
+```bash
+python blender/animals.py   # animaux -> animals.glb (quelques secondes)
+```
+
+Puis augmenter le numéro `?v=` de `animals.glb` dans `index.html`. Si le fichier ne peut pas être chargé, la page garde des animaux faits de formes simples.
+
 ## Sol, ombres et lumière (Blender)
 
 `ground.jpg` est l'image du sol calculée par Cycles : herbe, terre, sable, roche, sentiers entre les lieux, ombres longues du soleil couchant portées par les arbres, menhirs et rochers, lumière du ciel et lueur du feu de camp. La page l'affiche telle quelle, sans calcul d'éclairage sur le téléphone.

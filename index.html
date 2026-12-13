@@ -75,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="20" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 20 · 13 décembre 2026</p>
+  <p id="ver" data-v="21" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 21 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -287,7 +287,7 @@ function loadGLB(url){return fetch(url).then(r=>{if(!r.ok)throw Error(r.status);
   for(let i=0;i<n;i++)for(let e=0;e<3;e++)col[i*3+e]=toS(c.v[i*c.k+e]/div);
   g.setAttribute('position',new T.BufferAttribute(acc(p.attributes.POSITION).v,3));g.setAttribute('color',new T.BufferAttribute(col,3));
   g.setIndex([...acc(p.indices).v]);const f=g.toNonIndexed();f.computeVertexNormals();f.name=m.name;out[m.name]=f}
- return out})}
+ out.__j=j;return out})}
 function useBlender(G){
  const mat=(o)=>new T.MeshLambertMaterial(Object.assign({vertexColors:true},o)),m=new T.Matrix4(),q=new T.Quaternion(),v=new T.Vector3(),sv=new T.Vector3(),c=new T.Color();
  const inst=(geo,list,mt,fn)=>{if(!list.length)return;const im=new T.InstancedMesh(geo,mt,list.length);
@@ -549,7 +549,7 @@ const W=Math.PI/2,GAIT=[W,3*W,0,2*W]; // pas : avant gauche, avant droit, arriè
 // ombre douce sous l'animal
 const blobT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,2,32,32,31);
  r.addColorStop(0,'rgba(20,10,20,.45)');r.addColorStop(1,'rgba(20,10,20,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new T.CanvasTexture(c)})();
-function blob(root,w,l){const m=new T.Mesh(new T.PlaneGeometry(w,l).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:false}));m.position.y=.06;root.add(m)}
+function blob(root,w,l){const m=new T.Mesh(new T.PlaneGeometry(w,l).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:false}));m.position.y=.06;root.add(m);root.userData.blob=m}
 const hash=(a,b,c)=>{const h=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453;return h-Math.floor(h)};
 function cellN(x,y,z){let f1=9,f2=9,id=0;const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z);
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){const a=xi+i,b=yi+j,c=zi+k,d=Math.hypot(a+hash(a,b,c)-x,b+hash(b,c,a)-y,c+hash(c,a,b)-z);
@@ -612,6 +612,19 @@ function spawn(a){const r=a.clear||a.r;a.x=-20;a.z=10;for(let k=0;k<800;k++){con
  a.h=Math.random()*6.283;a.v=0;a.ph=0;a.wait=Math.random()*3;a.blockT=0;a.seed=Math.random()*9;a.down=0;pickTarget(a);scene.add(a.root);ANIM.push(a)}
 var KINDS=[[giraffe,'girafe',0xffc430,'la girafe'],[horse,'cheval',0xc0603a,'le cheval'],[diplodocus,'diplodocus',0x5fd05a,'le diplodocus']];
 for(let n=0;n<3;n++)for(const[f,name,col,the]of KINDS){const a=f();a.name=name;a.col=col;a.the=the;spawn(a)}
+// modèles Blender (animals.glb) : squelette et pièces relus dans le fichier, puis mis à la place des formes simples
+function glbNode(G,i){const n=G.__j.nodes[i],o=n.mesh!==undefined?new T.Mesh(G[G.__j.meshes[n.mesh].name],aMat):new T.Group();o.name=n.name;
+ if(n.translation)o.position.fromArray(n.translation);if(n.rotation)o.quaternion.fromArray(n.rotation);if(n.scale)o.scale.fromArray(n.scale);
+ (n.children||[]).forEach(c=>o.add(glbNode(G,c)));return o}
+function useAnimalGLB(G){const idx={};G.__j.nodes.forEach((n,i)=>idx[n.name]=i);
+ for(const a of ANIM){const K={girafe:'Giraffe',cheval:'Horse',diplodocus:'Diplo'}[a.name];if(idx[K]===undefined)continue;
+  const r=glbNode(G,idx[K]),f=n=>r.getObjectByName(K+'_'+n);
+  a.legs=['FL','FR','BL','BR'].map((L,i)=>({hip:f('hip'+L),knee:f('knee'+L),off:a.legs[i].off}));
+  if(K==='Diplo'){a.neckChain=[0,1,2,3,4,5].map(i=>f('neck'+i));a.neck=a.neckChain[0];a.tail=[0,1,2,3,4,5,6,7,8].map(i=>f('tail'+i))}
+  else{a.neck=f('neck');a.tail=[f('tail')]}
+  a.head=f('head');a.neckX=a.neck.rotation.x;a.headX=a.head.rotation.x;
+  r.add(a.root.userData.blob);r.position.copy(a.root.position);r.rotation.copy(a.root.rotation);scene.remove(a.root);a.root=r;scene.add(r)}}
+loadGLB('animals.glb?v=1').then(useAnimalGLB).catch(e=>console.warn('Animaux Blender non chargés, formes simples gardées',e));
 const _ap=new T.Vector3();
 window.updateAnimals=function(dt,time){camera.getWorldPosition(_ap);
  for(const a of ANIM){const fx=Math.sin(a.h),fz=Math.cos(a.h);
