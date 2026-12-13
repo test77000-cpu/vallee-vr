@@ -72,7 +72,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="11" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 11 · 13 décembre 2026</p>
+  <p id="ver" data-v="12" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 12 · 13 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -120,12 +120,21 @@ const stage=document.createElement('div');stage.id='stage';document.body.prepend
 stage.append(renderer.domElement,document.getElementById('divider'),document.getElementById('exit'));
 const realAngle=()=>((((screen.orientation&&screen.orientation.angle)||window.orientation||0)%360)+360)%360;
 const VW=()=>forced?innerHeight:innerWidth,VH=()=>forced?innerWidth:innerHeight;
+// Sens du téléphone couché, mesuré par l'accéléromètre (le haut du téléphone à gauche = angle 90,
+// comme le rapporte le navigateur quand il tourne lui-même l'écran ; à droite = angle 270).
+let gravAngle=0;const gSign=/iPad|iPhone|iPod/.test(navigator.userAgent)?-1:1; // iOS donne la gravité avec le signe opposé
+addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+ const gx=a.x*gSign;if(gx>6)gravAngle=90;else if(gx<-6)gravAngle=270});
+let layoutKey='';
+const wantForced=()=>stereoOn&&mode==='play'&&!xrOn&&innerHeight>innerWidth;
 function layout(){const a=realAngle();if(a===90||a===270)landAngle=a;
- forced=stereoOn&&mode==='play'&&!xrOn&&innerHeight>innerWidth;
- const st=stage.style;
- if(forced){st.inset='auto';st.left=st.top='0';st.width=innerHeight+'px';st.height=innerWidth+'px';st.transformOrigin='0 0';
-  // angle 90 : le haut de l'image va vers le bord gauche du téléphone ; angle 270 : vers le bord droit
-  st.transform=landAngle===90?'translateY('+innerHeight+'px) rotate(-90deg)':'translateX('+innerWidth+'px) rotate(90deg)'}
+ forced=wantForced();if(forced&&gravAngle)landAngle=gravAngle;
+ const st=stage.style,L=Math.max(innerWidth,innerHeight),S=Math.min(innerWidth,innerHeight);
+ layoutKey=forced+'|'+landAngle+'|'+innerWidth+'x'+innerHeight;
+ if(forced){st.inset='auto';st.left=st.top='0';st.width=L+'px';st.height=S+'px';st.transformOrigin='0 0';
+  // le haut de l'image doit pointer vers le bord du téléphone qui est en haut dans le casque :
+  // angle 90 (haut du téléphone à gauche) : bord droit de l'écran → rotation horaire
+  st.transform=landAngle===90?'translateX('+S+'px) rotate(90deg)':'translateY('+L+'px) rotate(-90deg)'}
  else{st.inset='0';st.width=st.height=st.transform=st.left=st.top=''}}
 const scene=new T.Scene();
 const FOG=0xe39a7e,FOGD=.016;scene.fog=new T.FogExp2(FOG,FOGD);
@@ -519,7 +528,7 @@ const szV=new T.Vector2();
 function tick(w,h){
  // sécurité : certains téléphones signalent la rotation avant d'avoir mis à jour la taille de l'écran ;
  // on vérifie à chaque image que la mise en page (paysage forcé ou non) correspond à l'écran réel
- if((stereoOn&&mode==='play'&&!xrOn&&innerHeight>innerWidth)!==forced||!renderer.xr.isPresenting&&(renderer.getSize(szV).x!==VW()||szV.y!==VH())){resize();w=VW();h=VH()}
+ const fk=wantForced();if(fk!==forced||fk&&gravAngle&&gravAngle!==landAngle||forced&&layoutKey!==forced+'|'+landAngle+'|'+innerWidth+'x'+innerHeight||!renderer.xr.isPresenting&&(renderer.getSize(szV).x!==VW()||szV.y!==VH())){resize();w=VW();h=VH()}
  const dt=Math.min(clock.getDelta(),.05);t+=dt;
  // orientation de la tête
  if(xrOn){camera.quaternion.copy(xrQ);camera.position.copy(xrP)}
