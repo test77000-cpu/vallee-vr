@@ -75,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="24" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 24 · 18 décembre 2026</p>
+  <p id="ver" data-v="25" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 25 · 18 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -791,7 +791,11 @@ let ipdMM=62;
 function eye(x,y,ww,hh,sx,cam){ // x : position de l'image ; sx : début de la moitié d'écran (découpe)
  if(curRT){curRT.viewport.set(x,y,ww,hh);curRT.scissor.set(sx,y,ww,hh);curRT.scissorTest=true;renderer.setRenderTarget(curRT)}
  else{renderer.setScissorTest(true);renderer.setScissor(sx,y,ww,hh);renderer.setViewport(x,y,ww,hh)}
- renderer.render(scene,cam)}
+ renderer.render(scene,cam);drawHands(cam)}
+// second passage : les mains seules, par-dessus l'image déjà dessinée (profondeur conservée)
+function drawHands(cam){if(!hands[0].g.visible&&!hands[1].g.visible)return;
+ if(!lightsOnHands){scene.traverse(o=>{if(o.isLight)o.layers.enable(HAND_LAYER)});lightsOnHands=true} // les lumières éclairent aussi le calque des mains
+ const ac=renderer.autoClear;renderer.autoClear=false;cam.layers.set(HAND_LAYER);renderer.render(scene,cam);cam.layers.set(0);renderer.autoClear=ac}
 const szV=new T.Vector2();
 function tick(w,h){
  // sécurité : certains téléphones signalent la rotation avant d'avoir mis à jour la taille de l'écran ;
@@ -850,7 +854,7 @@ function tick(w,h){
   if(curRT){renderer.setRenderTarget(curRT);curRT.scissorTest=false}renderer.clear();
   eye(sh,0,w/2,h,0,stereo.cameraL);eye(w/2-sh,0,w/2,h,w/2,stereo.cameraR);
   renderer.setScissorTest(false);
- }else{renderer.setClearColor(under?0x0d4a6e:0x000000,1);renderer.setViewport(0,0,w,h);renderer.render(scene,camera)}
+ }else{renderer.setClearColor(under?0x0d4a6e:0x000000,1);renderer.setViewport(0,0,w,h);renderer.render(scene,camera);drawHands(camera)}
 }
 renderer.setAnimationLoop(()=>tick(VW(),VH()));
 
@@ -895,14 +899,16 @@ async function loadHands(){
  }catch(e){hSt.textContent='indisponibles ('+(e.message||e)+')'}
 }
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
-// la main est dessinée après le panneau et la carte (sinon le panneau la cachait), mais garde son relief normal :
-// « transparent » (opacité 1) la met dans la même file que le panneau, où elle passe en dernier
-const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,transparent:true});
-const tipMat=new T.MeshBasicMaterial({color:0xfff2a8,transparent:true});
+const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,flatShading:true});
+const tipMat=new T.MeshBasicMaterial({color:0xfff2a8});
 const jointG=new T.IcosahedronGeometry(1,1),boneG=new T.CylinderGeometry(1,1,1,7);
+// les mains sont sur un calque à part, dessiné juste après la scène : elles passent ainsi devant le panneau
+// et la carte (dessinés par-dessus le décor) sans rien changer à leur aspect
+const HAND_LAYER=1;let lightsOnHands=false;
 const hands=[0,1].map(()=>{const g=new T.Group();g.visible=false;camera.add(g);
- const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);m.renderOrder=21;g.add(m);return m});
- const b=BONES.map(()=>{const m=new T.Mesh(boneG,handMat);m.renderOrder=20;g.add(m);return m});
+ const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);g.add(m);return m});
+ const b=BONES.map(()=>{const m=new T.Mesh(boneG,handMat);g.add(m);return m});
+ g.traverse(o=>o.layers.set(HAND_LAYER));
  return{g,j,b,seen:0,init:false}});
 // petite vidéo de la caméra (mode pièce) : l'image caméra copiée dans une texture à chaque image
 let pipRT=null,pipLast=-1e9;
