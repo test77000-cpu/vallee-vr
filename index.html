@@ -44,7 +44,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
     <li><b>Marcher</b> : marchez sur place, en levant bien les pieds. Chaque pas vous fait avancer dans la direction où vous regardez. Arrêtez de piétiner pour vous arrêter.</li>
     <li><b>Marche automatique</b> (si besoin) : touchez l'écran, ou regardez vos pieds une seconde, pour avancer ou s'arrêter sans piétiner.</li>
-    <li><b>VR dans ma pièce</b> (Android) : la caméra arrière suit vos déplacements réels. Le capot avant du casque doit laisser la caméra à découvert. Démarrez debout, au milieu d'un espace dégagé. Touchez l'écran pour la marche automatique, et utilisez le bouton Retour d'Android pour quitter.</li>
+    <li><b>VR dans ma pièce</b> (Android) : la caméra arrière suit vos déplacements réels. Le capot avant du casque doit laisser la caméra à découvert. Démarrez debout, au milieu d'un espace dégagé. Touchez l'écran pour la marche automatique. En baissant la tête, touchez les boutons du panneau et la carte du bout de l'index (ou gardez le doigt immobile dessus une seconde). Utilisez le bouton Retour d'Android pour quitter.</li>
     <li><b>Recentrer la vue</b> : appui long sur l'écran.</li>
     <li>Une manette Bluetooth marche aussi : joystick pour avancer, n'importe quel bouton pour marcher ou s'arrêter.</li>
   </ul>
@@ -75,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="22" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 22 · 14 décembre 2026</p>
+  <p id="ver" data-v="23" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 23 · 18 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -493,31 +493,59 @@ function teleport(x,z){if(!canLand(x,z)){say('Endroit inaccessible');return fals
  const ho=xrOn?headOff():{x:0,z:0};P.x=x-ho.x;P.z=z-ho.z;P.walk=false;
  eyeY=groundY(x,z)+EYE;vy=0;inWater=false;fadeT=1;fadeM.visible=true;closeMap();panelUI.visible=uiShown=false;return true}
 // à chaque image : apparition du panneau, bouton ou endroit visé
-function updateUI(){
+// ---------- index : toucher les boutons et la carte avec le doigt (mode pièce) ----------
+// On suit le bout de l'index dans le repère du panneau (z = distance devant sa surface). Un appui = le doigt
+// traverse la surface ; comme la distance d'une main vue par la caméra est approximative, garder le doigt
+// immobile sur un bouton ou un endroit pendant 0,9 s compte aussi comme un appui.
+const fingerSt=[0,1].map(()=>({z:1,armed:true,t:0,ax:0,ay:0,cool:0})),_ft=new T.Vector3();
+function fingerOn(group,dt){let best=null;
+ hands.forEach((H_,h)=>{const st=fingerSt[h];if(st.cool>0)st.cool-=dt;
+  if(!xrOn||!H_.g.visible){st.z=1;st.t=0;st.armed=true;return}
+  H_.j[8].getWorldPosition(_ft);group.worldToLocal(_ft);const z=_ft.z;
+  if(Math.abs(_ft.x)>.5||Math.abs(_ft.y)>.5||z>.15||z<-.15){st.z=z;st.t=0;st.armed=true;return}
+  if(z>.04)st.armed=true;
+  let poke=st.armed&&st.cool<=0&&st.z>.015&&z<=.015;
+  if(Math.abs(z)<.09&&Math.hypot(_ft.x-st.ax,_ft.y-st.ay)<.02)st.t+=dt;else{st.t=0;st.ax=_ft.x;st.ay=_ft.y}
+  if(st.t>.9&&st.armed&&st.cool<=0)poke=true;
+  if(poke){st.armed=false;st.cool=.8;st.t=0}
+  st.z=z;const c={x:_ft.x,y:_ft.y,z,poke,dwell:Math.min(1,st.t/.9)};
+  if(!best||c.poke&&!best.poke||!best.poke&&Math.abs(z)<Math.abs(best.z))best=c});
+ return best}
+// endroit de la carte visé (par le regard ou le doigt) : un animal proche, sinon un point du terrain
+function aimMap(p){let bi=-1,bd=.032;
+ animDots.forEach((g,i)=>{const d=Math.hypot(g.position.x-p.x,g.position.y-p.y);if(d<bd){bd=d;bi=i}});
+ if(bi>=0){const g=animDots[bi],a=ANIM[bi],tg=animTags[a.name];aim.visible=true;aim.position.set(g.position.x,g.position.y,.004);aim.material.color.setHex(0xffcf3a);
+  tg.visible=true;tg.position.set(g.position.x,g.position.y+.04,.006);mapAim={animal:a};return}
+ const x=p.x/(MAP_S/2)*MAP_E,z=-p.y/(MAP_S/2)*MAP_E,ok=canLand(x,z);
+ aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
+function updateUI(dt){
  camera.getWorldPosition(_uh);camera.getWorldDirection(_uf);uiHover=null;mapAim=null;
  if(fadeT>0){fadeT=Math.max(0,fadeT-1/24);fadeM.material.opacity=Math.min(1,fadeT*1.6);fadeM.visible=fadeT>0}
  if(mode!=='play'){panelUI.visible=uiShown=false;closeMap();return}
  const place=(g,d,dy)=>{g.position.set(_uh.x+Math.sin(uiYaw)*d,_uh.y+dy,_uh.z+Math.cos(uiYaw)*d);g.lookAt(_uh);g.updateMatrixWorld(true)};
- if(mapUI.visible){place(mapUI,.75,-.18);uiRay.set(_uh,_uf);
+ if(mapUI.visible){mapUI.scale.setScalar(xrOn?.8:1);place(mapUI,xrOn?.5:.75,xrOn?-.24:-.18);uiRay.set(_uh,_uf); // mode pièce : à portée de main
   toMap(P.x,P.z,meDot.position);meDot.position.z=.003;meDot.rotation.z=Math.atan2(-_uf.x,-_uf.z);
-  const hit=uiRay.intersectObjects([mapPlane,mapClose],false)[0];
   ANIM.forEach((a,i)=>{toMap(a.x,a.z,animDots[i].position);animDots[i].position.z=.0025});for(const k in animTags)animTags[k].visible=false;
-  if(hit&&hit.object===mapClose){uiHover=mapClose;aim.visible=false}
-  else if(hit&&(()=>{const p=mapPlane.worldToLocal(hit.point.clone());let bi=-1,bd=.032;
-    animDots.forEach((g,i)=>{const d=Math.hypot(g.position.x-p.x,g.position.y-p.y);if(d<bd){bd=d;bi=i}});if(bi<0)return false;
-    const g=animDots[bi],a=ANIM[bi],tg=animTags[a.name];aim.visible=true;aim.position.set(g.position.x,g.position.y,.004);aim.material.color.setHex(0xffcf3a);
-    tg.visible=true;tg.position.set(g.position.x,g.position.y+.04,.006);mapAim={animal:a};return true})()){}
-  else if(hit){const p=mapPlane.worldToLocal(hit.point.clone()),x=p.x/(MAP_S/2)*MAP_E,z=-p.y/(MAP_S/2)*MAP_E,ok=canLand(x,z);
-   aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
-  else aim.visible=false;
-  mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);return}
+  // le doigt d'abord (s'il est sur la carte), sinon le regard
+  const fg=fingerOn(mapUI,dt);let pt=null,byFinger=false;
+  if(fg&&Math.abs(fg.x-mapClose.position.x)<.1&&Math.abs(fg.y-mapClose.position.y)<.045){uiHover=mapClose;byFinger=true}
+  else if(fg&&Math.abs(fg.x)<MAP_S/2&&Math.abs(fg.y)<MAP_S/2){pt=fg;byFinger=true}
+  else{const hit=uiRay.intersectObjects([mapPlane,mapClose],false)[0];
+   if(hit&&hit.object===mapClose)uiHover=mapClose;else if(hit)pt=mapPlane.worldToLocal(hit.point.clone())}
+  if(pt&&!uiHover)aimMap(pt);else aim.visible=false;
+  aim.scale.setScalar(byFinger&&pt?1+fg.dwell*.8:1);
+  mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);
+  if(byFinger&&fg.poke){blip(760);uiTap()}return}
  // le panneau apparaît quand on regarde nettement vers le bas, disparaît quand on relève la tête
  if(!uiShown&&_uf.y<-.55){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
  else if(uiShown&&_uf.y>-.3)uiShown=panelUI.visible=false;
  if(!panelUI.visible)return;
  place(panelUI,.55,-.5);uiRay.set(_uh,_uf);
- const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit)uiHover=hit.object;
- for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08:1)}}
+ const fg=fingerOn(panelUI,dt);
+ if(fg)for(const b of uiBtns)if(Math.abs(fg.x-b.position.x)<.135&&Math.abs(fg.y-b.position.y)<.05)uiHover=b;
+ if(!uiHover){const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit)uiHover=hit.object}
+ for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08+(fg?fg.dwell*.1:0):1)}
+ if(fg&&fg.poke&&uiHover){blip(760);uiTap()}}
 // un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
 function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim&&mapAim.animal)teleportNear(mapAim.animal);else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
  if(panelUI.visible&&uiHover){uiHover.userData.act();return true}return false}
@@ -797,7 +825,7 @@ function tick(w,h){
  const ho=xrOn?headOff():{x:0,z:0};
  waterStep(dt,P.x+ho.x,P.z+ho.z);
  rig.position.set(P.x,eyeY+(xrOn||inWater?0:Math.sin(P.step)*.025),P.z);
- rig.updateMatrixWorld(true);interact(dt);safety(dt);updateUI();
+ rig.updateMatrixWorld(true);interact(dt);safety(dt);updateUI(dt);
  if(hudTime>0){hudTime-=dt;hud.material.opacity=Math.min(1,hudTime*2)}
  // animations
  windT.value=t;
@@ -861,18 +889,20 @@ async function loadHands(){
  try{
   const v=await import(MP+'/vision_bundle.mjs');
   const fs=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
-  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minTrackingConfidence:.4});
+  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.4,minTrackingConfidence:.3});
   try{landmarker=await v.HandLandmarker.createFromOptions(fs,opts('GPU'))}catch(e){landmarker=await v.HandLandmarker.createFromOptions(fs,opts('CPU'))}
   hSt.textContent='prêtes';
  }catch(e){hSt.textContent='indisponibles ('+(e.message||e)+')'}
 }
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
-const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,flatShading:true});
-const tipMat=new T.MeshBasicMaterial({color:0xfff2a8});
+// la main est dessinée après le panneau et la carte (qui sont eux-mêmes par-dessus le décor) : sinon le panneau la cachait
+// (« transparent » pour passer dans la même file que le panneau : les objets opaques sont toujours dessinés avant)
+const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,depthTest:false,transparent:true});
+const tipMat=new T.MeshBasicMaterial({color:0xfff2a8,depthTest:false,transparent:true});
 const jointG=new T.IcosahedronGeometry(1,1),boneG=new T.CylinderGeometry(1,1,1,7);
 const hands=[0,1].map(()=>{const g=new T.Group();g.visible=false;camera.add(g);
- const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);g.add(m);return m});
- const b=BONES.map(()=>{const m=new T.Mesh(boneG,handMat);g.add(m);return m});
+ const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);m.renderOrder=21;g.add(m);return m});
+ const b=BONES.map(()=>{const m=new T.Mesh(boneG,handMat);m.renderOrder=20;g.add(m);return m});
  return{g,j,b,seen:0,init:false}});
 // petite vidéo de la caméra (mode pièce) : l'image caméra copiée dans une texture à chaque image
 let pipRT=null,pipLast=-1e9;
@@ -904,18 +934,20 @@ function placeHand(H_,lm,wl,P,now){
   m.position.addVectors(A,B).multiplyScalar(.5);tv.subVectors(B,A);const len=tv.length();
   m.scale.set(.0075,len,.0075);if(len>1e-5)m.quaternion.setFromUnitVectors(Yv,tv.divideScalar(len))});
  H_.wx=lm[0].x;H_.wy=lm[0].y;H_.init=true;H_.seen=now;H_.g.visible=true}
+// une main que la détection perd un instant reste affichée 0,6 s (avant : 0,3 s, d'où le clignotement)
+const HAND_KEEP=600;
 function updateHands(res,P,now){
  const L=res.landmarks||[],W=res.worldLandmarks||[],n=Math.min(2,L.length,W.length);
  // MediaPipe suppose une image de selfie (miroir) : avec la caméra arrière, son « Left » est la main droite
  const pref=i=>{const c=res.handedness&&res.handedness[i]&&res.handedness[i][0];return c?(c.categoryName==='Left'?0:1):i};
  // coût : proximité avec la position précédente de la main dans cette case, sinon l'étiquette droite/gauche
- const cost=(i,s)=>{const H_=hands[s];return H_.g.visible&&now-H_.seen<300?Math.hypot(L[i][0].x-H_.wx,L[i][0].y-H_.wy):pref(i)===s?0:.5};
+ const cost=(i,s)=>{const H_=hands[s];return H_.g.visible&&now-H_.seen<HAND_KEEP?Math.hypot(L[i][0].x-H_.wx,L[i][0].y-H_.wy):pref(i)===s?0:.5};
  let map=[0,1];
  if(n===2){if(cost(0,1)+cost(1,0)<cost(0,0)+cost(1,1))map=[1,0]}
  else if(n===1)map=[cost(0,0)<=cost(0,1)?0:1];
  const used=[false,false];
  for(let i=0;i<n;i++){used[map[i]]=true;placeHand(hands[map[i]],L[i],W[i],P,now)}
- for(let s=0;s<2;s++)if(!used[s]&&now-hands[s].seen>300)hands[s].g.visible=false;
+ for(let s=0;s<2;s++)if(!used[s]&&now-hands[s].seen>HAND_KEEP)hands[s].g.visible=false;
 }
 let camFrame=0,binding=null,handsWarned=false;
 
