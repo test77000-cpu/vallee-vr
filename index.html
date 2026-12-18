@@ -75,7 +75,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="23" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 23 · 18 décembre 2026</p>
+  <p id="ver" data-v="24" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 24 · 18 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -889,16 +889,16 @@ async function loadHands(){
  try{
   const v=await import(MP+'/vision_bundle.mjs');
   const fs=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
-  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.4,minTrackingConfidence:.3});
+  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:d},runningMode:'VIDEO',numHands:2,minHandDetectionConfidence:.5,minTrackingConfidence:.4});
   try{landmarker=await v.HandLandmarker.createFromOptions(fs,opts('GPU'))}catch(e){landmarker=await v.HandLandmarker.createFromOptions(fs,opts('CPU'))}
   hSt.textContent='prêtes';
  }catch(e){hSt.textContent='indisponibles ('+(e.message||e)+')'}
 }
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
-// la main est dessinée après le panneau et la carte (qui sont eux-mêmes par-dessus le décor) : sinon le panneau la cachait
-// (« transparent » pour passer dans la même file que le panneau : les objets opaques sont toujours dessinés avant)
-const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,depthTest:false,transparent:true});
-const tipMat=new T.MeshBasicMaterial({color:0xfff2a8,depthTest:false,transparent:true});
+// la main est dessinée après le panneau et la carte (sinon le panneau la cachait), mais garde son relief normal :
+// « transparent » (opacité 1) la met dans la même file que le panneau, où elle passe en dernier
+const handMat=new T.MeshLambertMaterial({color:0xffd9bf,emissive:0x6a3a2a,transparent:true});
+const tipMat=new T.MeshBasicMaterial({color:0xfff2a8,transparent:true});
 const jointG=new T.IcosahedronGeometry(1,1),boneG=new T.CylinderGeometry(1,1,1,7);
 const hands=[0,1].map(()=>{const g=new T.Group();g.visible=false;camera.add(g);
  const j=[...Array(21)].map((_,i)=>{const m=new T.Mesh(jointG,[4,8,12,16,20].includes(i)?tipMat:handMat);m.scale.setScalar(i===0?.014:[4,8,12,16,20].includes(i)?.008:.0095);m.renderOrder=21;g.add(m);return m});
@@ -934,8 +934,8 @@ function placeHand(H_,lm,wl,P,now){
   m.position.addVectors(A,B).multiplyScalar(.5);tv.subVectors(B,A);const len=tv.length();
   m.scale.set(.0075,len,.0075);if(len>1e-5)m.quaternion.setFromUnitVectors(Yv,tv.divideScalar(len))});
  H_.wx=lm[0].x;H_.wy=lm[0].y;H_.init=true;H_.seen=now;H_.g.visible=true}
-// une main que la détection perd un instant reste affichée 0,6 s (avant : 0,3 s, d'où le clignotement)
-const HAND_KEEP=600;
+// une main que la détection perd reste affichée 0,3 s
+const HAND_KEEP=300;
 function updateHands(res,P,now){
  const L=res.landmarks||[],W=res.worldLandmarks||[],n=Math.min(2,L.length,W.length);
  // MediaPipe suppose une image de selfie (miroir) : avec la caméra arrière, son « Left » est la main droite
