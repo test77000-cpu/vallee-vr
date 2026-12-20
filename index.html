@@ -42,6 +42,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <ul>
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
+    <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
     <li><b>Marcher</b> : marchez sur place, en levant bien les pieds. Chaque pas vous fait avancer dans la direction où vous regardez. Arrêtez de piétiner pour vous arrêter.</li>
     <li><b>Marche automatique</b> (si besoin) : touchez l'écran, ou regardez vos pieds une seconde, pour avancer ou s'arrêter sans piétiner.</li>
     <li><b>VR dans ma pièce</b> (Android) : la caméra arrière suit vos déplacements réels. Le capot avant du casque doit laisser la caméra à découvert. Démarrez debout, au milieu d'un espace dégagé. Touchez l'écran pour la marche automatique. En baissant la tête, touchez les boutons du panneau et la carte du bout de l'index (ou gardez le doigt immobile dessus une seconde). Utilisez le bouton Retour d'Android pour quitter.</li>
@@ -75,7 +76,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="25" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 25 · 18 décembre 2026</p>
+  <p id="ver" data-v="26" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 26 · 20 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -102,6 +103,7 @@ const T=THREE;
 // ---------- utilitaires ----------
 let seed=7;const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+const ELEV={x:43,z:0,nx:-1,nz:0}; // ascenseur vers le Quartier VR (bord est), portes tournées vers la vallée
 const LAKE={x:14,z:-26,r:9},HILL={x:-24,z:-30},FIRE={x:0,z:-9},MOUND={x:9,z:-1,h:3},BOUND=52;
 function H(x,z){
   let y=1.6+Math.sin(x*.07)*Math.cos(z*.06)*1.1+Math.sin(x*.19+z*.11)*.4+Math.cos(z*.23-x*.05)*.25;
@@ -468,6 +470,9 @@ const toMap=(x,z,o)=>o.set(x/MAP_E*MAP_S/2,-z/MAP_E*MAP_S/2,.002);
 {const c=document.createElement('canvas');c.width=c.height=1024;const g=c.getContext('2d');g.font='bold 46px Trebuchet MS,sans-serif';g.textAlign='center';g.lineJoin='round';
  const pr=scene.userData.pier,lab=(t,x,z,dy)=>{const px=(x/MAP_E+1)/2*1024,py=(z/MAP_E+1)/2*1024+(dy||0);g.lineWidth=8;g.strokeStyle='rgba(20,14,30,.85)';g.strokeText(t,px,py);g.fillStyle='#fff4e6';g.fillText(t,px,py)};
  lab('Feu de camp',FIRE.x,FIRE.z,-34);lab('Lac',LAKE.x+2,LAKE.z,16);lab('Menhirs',HILL.x,HILL.z,-64);g.textAlign='right';lab('Ponton',pr.x0-1,(pr.z0+pr.z1)/2,16);g.textAlign='left';lab('Belvédère',MOUND.x+2.2,MOUND.z,16);
+ {const px=(ELEV.x/MAP_E+1)/2*1024,py=(ELEV.z/MAP_E+1)/2*1024;g.fillStyle='#1a1420';g.fillRect(px-27,py-27,54,54);g.fillStyle='#f2b33d';g.fillRect(px-22,py-22,44,44);
+  g.fillStyle='#2b3238';g.beginPath();g.moveTo(px,py-17);g.lineTo(px+10,py-3);g.lineTo(px-10,py-3);g.fill();g.beginPath();g.moveTo(px,py+17);g.lineTo(px+10,py+3);g.lineTo(px-10,py+3);g.fill();
+  g.textAlign='right';lab('Ascenseur',ELEV.x-4.2,ELEV.z,16)}
  const t=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:new T.CanvasTexture(c)}));t.position.z=.001;t.renderOrder=12;mapUI.add(t)}
 const meDot=new T.Mesh(new T.CircleGeometry(.012,24),uiMat({color:0x2f8cff}));meDot.renderOrder=13;mapUI.add(meDot);
 {const g=new T.BufferGeometry().setFromPoints([new T.Vector3(-.009,.009,0),new T.Vector3(.009,.009,0),new T.Vector3(0,.034,0)]);const d=new T.Mesh(g,uiMat({color:0x2f8cff,side:T.DoubleSide}));d.renderOrder=13;meDot.add(d)}
@@ -512,7 +517,9 @@ function fingerOn(group,dt){let best=null;
   if(!best||c.poke&&!best.poke||!best.poke&&Math.abs(z)<Math.abs(best.z))best=c});
  return best}
 // endroit de la carte visé (par le regard ou le doigt) : un animal proche, sinon un point du terrain
-function aimMap(p){let bi=-1,bd=.032;
+function aimMap(p){const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
+ if(Math.hypot(p.x-ex,p.y-ey)<.03){aim.visible=true;aim.position.set(ex,ey,.004);aim.material.color.setHex(0xffcf3a);mapAim={elev:true};return}
+ let bi=-1,bd=.032;
  animDots.forEach((g,i)=>{const d=Math.hypot(g.position.x-p.x,g.position.y-p.y);if(d<bd){bd=d;bi=i}});
  if(bi>=0){const g=animDots[bi],a=ANIM[bi],tg=animTags[a.name];aim.visible=true;aim.position.set(g.position.x,g.position.y,.004);aim.material.color.setHex(0xffcf3a);
   tg.visible=true;tg.position.set(g.position.x,g.position.y+.04,.006);mapAim={animal:a};return}
@@ -547,8 +554,56 @@ function updateUI(dt){
  for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08+(fg?fg.dwell*.1:0):1)}
  if(fg&&fg.poke&&uiHover){blip(760);uiTap()}}
 // un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
-function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim&&mapAim.animal)teleportNear(mapAim.animal);else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
+function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim&&mapAim.elev){if(teleport(ELEV.x+ELEV.nx*3.5,ELEV.z+ELEV.nz*3.5))faceTo(ELEV.x,ELEV.z)}else if(mapAim&&mapAim.animal)teleportNear(mapAim.animal);else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
  if(panelUI.visible&&uiHover){uiHover.userData.act();return true}return false}
+
+
+// ---------- ascenseur vers le Quartier VR (bord est de la vallée) ----------
+// Une cabine d'ascenseur posée dans l'herbe, portes tournées vers la vallée. On s'en approche : les portes
+// s'ouvrent ; on entre : retour au 3e étage de la tour du jeu Quartier VR. Elle est aussi sur la carte.
+const ELEV_URL='https://test77000-cpu.github.io/urbain-vr/?depuis=vallee';
+const elevG=new T.Group(),elevSt={open:0,going:0,dinged:false};
+{const gy0=Math.max(...[[-1.2,-1.2],[1.2,-1.2],[-1.2,1.2],[1.2,1.2],[0,0]].map(([a,b])=>H(ELEV.x+a,ELEV.z+b)))+.04, // posée sur le point le plus haut : pas d'herbe dans la cabine
+ L=c=>new T.MeshLambertMaterial({color:c}),
+  box=(w,h,d,x,y,z,m)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),m);b.position.set(x,y,z);elevG.add(b);return b};
+ elevG.position.set(ELEV.x,gy0,ELEV.z);elevG.rotation.y=Math.atan2(ELEV.nx,ELEV.nz); // l'avant (+z) regarde la vallée
+ const con=L(0xb9b2a8),steel=L(0x9aa3ab);
+ box(2.5,1.4,2.1,0,-.55,0,L(0x8a8178));                                   // socle (enterré dans la pente)
+ box(.12,3,1.8,-1.04,1.5,0,con);box(.12,3,1.8,1.04,1.5,0,con);box(2.2,3,.12,0,1.5,-.84,con);   // cage creuse en béton clair
+ box(.54,3,.12,-.83,1.5,.84,con);box(.54,3,.12,.83,1.5,.84,con);box(1.12,.7,.12,0,2.65,.84,con); // façade autour de la porte
+ box(2.4,.16,2,0,3.07,0,L(0x6b6660));                                     // toit
+ box(.08,2.38,.04,-.6,1.19,.91,steel);box(.08,2.38,.04,.6,1.19,.91,steel);box(1.28,.08,.04,0,2.34,.91,steel);   // encadrement
+ // cabine éclairée, vue quand les portes s'ouvrent
+ const inside=new T.Mesh(new T.BoxGeometry(1.9,2.26,1.5),new T.MeshBasicMaterial({color:0xead2a2,side:T.BackSide}));inside.position.set(0,1.15,0);elevG.add(inside);
+ box(1.88,.04,1.48,0,.03,0,L(0x4a4038));box(1.5,.05,.05,0,.95,-.7,steel);box(1.4,.4,.5,0,-.2,1.3,L(0x8a8178));   // marche devant la portebox(.9,.02,.6,0,2.29,0,new T.MeshBasicMaterial({color:0xfff6e0}));
+ const leaf=L(0xc2cad0);elevSt.doors=[box(.55,2.3,.04,-.28,1.15,.84,leaf),box(.55,2.3,.04,.28,1.15,.84,leaf)];   // elles glissent dans la façade
+ // enseigne lumineuse au-dessus de la porte
+ const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.fillStyle='#2b3238';g.fillRect(0,0,512,128);
+ g.fillStyle='#f2b33d';g.textAlign='center';g.textBaseline='middle';g.font='bold 44px Trebuchet MS,sans-serif';g.fillText('▲ Ascenseur',256,40);
+ g.font='bold 34px Trebuchet MS,sans-serif';g.fillText('Quartier VR · 3e étage',256,92);
+ const sign=new T.Mesh(new T.PlaneGeometry(1.7,.42),new T.MeshBasicMaterial({map:new T.CanvasTexture(c)}));sign.position.set(0,2.72,.905);elevG.add(sign);
+ // bouton d'appel (s'allume quand la porte s'ouvre)
+ elevSt.btn=new T.Mesh(new T.CircleGeometry(.05,16),new T.MeshBasicMaterial({color:0x6a5a3a}));elevSt.btn.position.set(.85,1.2,.905);elevG.add(elevSt.btn);
+ box(.16,.26,.02,.85,1.2,.9,steel);
+ scene.add(elevG);obst.push({x:ELEV.x,z:ELEV.z,r:.95})}
+const _ep=new T.Vector3();
+function goQuartier(){if(elevSt.going)return;
+ if(!navigator.onLine){say('Pas de connexion internet');return}
+ elevSt.going=performance.now();P.walk=false;say('Ascenseur : Quartier VR');blip(880);
+ setTimeout(()=>{try{const s=renderer.xr.getSession();if(s)s.end()}catch(e){}location.href=ELEV_URL},1300)}
+function updateElevator(dt){camera.getWorldPosition(_ep);
+ const dx=_ep.x-ELEV.x,dz=_ep.z-ELEV.z,f=dx*ELEV.nx+dz*ELEV.nz-.9,lat=Math.abs(dx*ELEV.nz-dz*ELEV.nx); // f : distance devant la façade
+ const near=mode==='play'&&f>-.2&&f<4&&lat<2.5;
+ if(near&&!elevSt.dinged&&elevSt.open<.05){elevSt.dinged=true;blip(880);setTimeout(()=>blip(698),220)}if(!near&&elevSt.open<.05)elevSt.dinged=false;
+ elevSt.open=Math.max(0,Math.min(1,elevSt.open+(near?1:-1)*dt/1.2));
+ const o=elevSt.open*.54;elevSt.doors[0].position.x=-.28-o;elevSt.doors[1].position.x=.28+o;
+ elevSt.btn.material.color.setHex(near?0xffc44a:0x6a5a3a);
+ if(elevSt.open>.85&&f<.75&&lat<.6)goQuartier();
+ if(elevSt.going){const k=Math.min(1,(performance.now()-elevSt.going)/1100);fadeM.visible=true;fadeM.material.opacity=k}}
+// arrivée depuis l'ascenseur du Quartier : on sort de la cabine, face à la vallée
+function arriveFromQuartier(){const t0=performance.now();
+ (function wait(){if(mode==='play'){setTimeout(()=>{if(teleport(ELEV.x+ELEV.nx*3,ELEV.z+ELEV.nz*3))faceTo(0,0)},400);return}
+  if(performance.now()-t0<15000)setTimeout(wait,200)})()}
 
 // ---------- animaux : une girafe, un cheval et un diplodocus qui se promènent ----------
 // Modèles « low-poly » faits de pièces articulées (hanche, genou, cou, queue) pour pouvoir marcher.
@@ -808,7 +863,7 @@ function tick(w,h){
  if((gyro||xrOn)&&wantRecenter&&mode==='play'){recenter();wantRecenter=false}
  if(!gyro&&wantRecenter&&mode==='play'){P.yaw=0;wantRecenter=false}
  rig.rotation.y=(gyro||xrOn)?P.yaw:-P.yaw;
- rig.updateMatrixWorld(true);updateAnimals(dt,t);
+ rig.updateMatrixWorld(true);updateAnimals(dt,t);updateElevator(dt);
  camera.getWorldDirection(fwd);const pitch=Math.asin(Math.max(-1,Math.min(1,fwd.y)));
  if(mode==='play'){
   // regard vers les pieds = marcher / s'arrêter
@@ -867,7 +922,7 @@ if(new URLSearchParams(location.search).get('depuis')==='quartier'){
  const ov=document.createElement('div');
  ov.style.cssText='position:fixed;inset:0;z-index:999;background:#120a12;display:flex;color:#f2b33d;font:700 26px system-ui,sans-serif;text-align:center;cursor:pointer';
  ov.innerHTML='<div style="flex:1;display:flex;align-items:center;justify-content:center;padding:20px">Touchez l\'écran pour entrer dans la vallée</div><div style="flex:1;display:flex;align-items:center;justify-content:center;padding:20px">Touchez l\'écran pour entrer dans la vallée</div>';
- ov.addEventListener('click',()=>{ov.remove();(roomBtn.hidden?$('go'):roomBtn).click()},{once:true});
+ ov.addEventListener('click',()=>{ov.remove();(roomBtn.hidden?$('go'):roomBtn).click();arriveFromQuartier()},{once:true});
  document.body.appendChild(ov);
 }
 // écran plein pour afficher l'image stéréo par-dessus la caméra
