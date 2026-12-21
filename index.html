@@ -42,6 +42,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <ul>
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
+    <li><b>Sans les mains</b> : fixez un bouton du regard 1,5 s (un cercle se remplit) pour le valider ; sur la carte, fixez un endroit, un animal ou l'ascenseur pour vous y rendre.</li>
     <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
     <li><b>Marcher</b> : marchez sur place, en levant bien les pieds. Chaque pas vous fait avancer dans la direction où vous regardez. Arrêtez de piétiner pour vous arrêter.</li>
     <li><b>Marche automatique</b> (si besoin) : touchez l'écran, ou regardez vos pieds une seconde, pour avancer ou s'arrêter sans piétiner.</li>
@@ -76,7 +77,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="26" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 26 · 20 décembre 2026</p>
+  <p id="ver" data-v="27" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 27 · 21 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -472,7 +473,7 @@ const toMap=(x,z,o)=>o.set(x/MAP_E*MAP_S/2,-z/MAP_E*MAP_S/2,.002);
  lab('Feu de camp',FIRE.x,FIRE.z,-34);lab('Lac',LAKE.x+2,LAKE.z,16);lab('Menhirs',HILL.x,HILL.z,-64);g.textAlign='right';lab('Ponton',pr.x0-1,(pr.z0+pr.z1)/2,16);g.textAlign='left';lab('Belvédère',MOUND.x+2.2,MOUND.z,16);
  {const px=(ELEV.x/MAP_E+1)/2*1024,py=(ELEV.z/MAP_E+1)/2*1024;g.fillStyle='#1a1420';g.fillRect(px-27,py-27,54,54);g.fillStyle='#f2b33d';g.fillRect(px-22,py-22,44,44);
   g.fillStyle='#2b3238';g.beginPath();g.moveTo(px,py-17);g.lineTo(px+10,py-3);g.lineTo(px-10,py-3);g.fill();g.beginPath();g.moveTo(px,py+17);g.lineTo(px+10,py+3);g.lineTo(px-10,py+3);g.fill();
-  g.textAlign='right';lab('Ascenseur',ELEV.x-4.2,ELEV.z,16)}
+  g.textAlign='right';lab('Ascenseur',ELEV.x+1.6,ELEV.z,62)}
  const t=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:new T.CanvasTexture(c)}));t.position.z=.001;t.renderOrder=12;mapUI.add(t)}
 const meDot=new T.Mesh(new T.CircleGeometry(.012,24),uiMat({color:0x2f8cff}));meDot.renderOrder=13;mapUI.add(meDot);
 {const g=new T.BufferGeometry().setFromPoints([new T.Vector3(-.009,.009,0),new T.Vector3(.009,.009,0),new T.Vector3(0,.034,0)]);const d=new T.Mesh(g,uiMat({color:0x2f8cff,side:T.DoubleSide}));d.renderOrder=13;meDot.add(d)}
@@ -525,10 +526,23 @@ function aimMap(p){const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
   tg.visible=true;tg.position.set(g.position.x,g.position.y+.04,.006);mapAim={animal:a};return}
  const x=p.x/(MAP_S/2)*MAP_E,z=-p.y/(MAP_S/2)*MAP_E,ok=canLand(x,z);
  aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
+// ---------- regard : fixer un bouton (ou un endroit de la carte) 1,5 s le valide, pour jouer sans les mains ----------
+const GAZE_T=1.5,gz={key:null,t:0,x:0,y:0,done:false,step:-1};
+const gzRing=new T.Mesh(new T.BufferGeometry(),uiMat({color:0xffffff}));gzRing.renderOrder=16;gzRing.visible=false;
+const gzBack=new T.Mesh(new T.RingGeometry(.022,.03,40),uiMat({color:0x000000,transparent:true,opacity:.35}));gzBack.renderOrder=15;gzRing.add(gzBack);gzBack.position.z=-.0005;
+function gazeOff(){gz.key=null;gz.t=0;gz.done=false;gzRing.visible=false}
+function gazeDwell(key,grp,lx,ly,dt){ // key : la cible visée ; lx,ly : point visé dans le repère du panneau
+ if(!key){gazeOff();return}
+ if(key!==gz.key||(key==='pt'&&Math.hypot(lx-gz.x,ly-gz.y)>.02)){gz.key=key;gz.t0=performance.now();gz.done=false;gz.x=lx;gz.y=ly}
+ if(gz.done){gzRing.visible=false;return}
+ gz.t=(performance.now()-gz.t0)/1000;const k=Math.min(1,gz.t/GAZE_T),step=Math.round(k*40);
+ if(gzRing.parent!==grp)grp.add(gzRing);gzRing.position.set(lx,ly,.008);gzRing.visible=gz.t>.15;
+ if(step!==gz.step){gz.step=step;gzRing.geometry.dispose();gzRing.geometry=new T.RingGeometry(.022,.03,40,1,Math.PI/2,-Math.max(.01,k)*Math.PI*2)}
+ if(gz.t>=GAZE_T){gz.done=true;gzRing.visible=false;blip(760);uiTap()}}
 function updateUI(dt){
  camera.getWorldPosition(_uh);camera.getWorldDirection(_uf);uiHover=null;mapAim=null;
  if(fadeT>0){fadeT=Math.max(0,fadeT-1/24);fadeM.material.opacity=Math.min(1,fadeT*1.6);fadeM.visible=fadeT>0}
- if(mode!=='play'){panelUI.visible=uiShown=false;closeMap();return}
+ if(mode!=='play'){panelUI.visible=uiShown=false;closeMap();gazeOff();return}
  const place=(g,d,dy)=>{g.position.set(_uh.x+Math.sin(uiYaw)*d,_uh.y+dy,_uh.z+Math.cos(uiYaw)*d);g.lookAt(_uh);g.updateMatrixWorld(true)};
  if(mapUI.visible){mapUI.scale.setScalar(xrOn?.8:1);place(mapUI,xrOn?.5:.75,xrOn?-.24:-.18);uiRay.set(_uh,_uf); // mode pièce : à portée de main
   toMap(P.x,P.z,meDot.position);meDot.position.z=.003;meDot.rotation.z=Math.atan2(-_uf.x,-_uf.z);
@@ -538,19 +552,23 @@ function updateUI(dt){
   if(fg&&Math.abs(fg.x-mapClose.position.x)<.1&&Math.abs(fg.y-mapClose.position.y)<.045){uiHover=mapClose;byFinger=true}
   else if(fg&&Math.abs(fg.x)<MAP_S/2&&Math.abs(fg.y)<MAP_S/2){pt=fg;byFinger=true}
   else{const hit=uiRay.intersectObjects([mapPlane,mapClose],false)[0];
-   if(hit&&hit.object===mapClose)uiHover=mapClose;else if(hit)pt=mapPlane.worldToLocal(hit.point.clone())}
+   if(hit&&hit.object===mapClose)uiHover=mapClose;else if(hit)pt=mapPlane.worldToLocal(hit.point.clone());
+   if(hit)_ut.copy(hit.point),mapUI.worldToLocal(_ut)}
   if(pt&&!uiHover)aimMap(pt);else aim.visible=false;
+  if(byFinger||!(uiHover||mapAim))gazeOff();   // le regard seul : bouton Fermer, ascenseur, animal ou endroit fixé 1,5 s
+  else gazeDwell(uiHover||(mapAim.elev?'elev':mapAim.animal?mapAim.animal:'pt'),mapUI,uiHover?uiHover.position.x+.07:_ut.x,uiHover?uiHover.position.y:_ut.y,dt);
   aim.scale.setScalar(byFinger&&pt?1+fg.dwell*.8:1);
   mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);
   if(byFinger&&fg.poke){blip(760);uiTap()}return}
  // le panneau apparaît quand on regarde nettement vers le bas, disparaît quand on relève la tête
  if(!uiShown&&_uf.y<-.55){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
  else if(uiShown&&_uf.y>-.3)uiShown=panelUI.visible=false;
- if(!panelUI.visible)return;
+ if(!panelUI.visible){gazeOff();return}
  place(panelUI,.55,-.5);uiRay.set(_uh,_uf);
  const fg=fingerOn(panelUI,dt);
  if(fg)for(const b of uiBtns)if(Math.abs(fg.x-b.position.x)<.135&&Math.abs(fg.y-b.position.y)<.05)uiHover=b;
- if(!uiHover){const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit)uiHover=hit.object}
+ let byGaze=false;if(!uiHover){const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit){uiHover=hit.object;byGaze=true;_ut.copy(hit.point);panelUI.worldToLocal(_ut)}}
+ if(byGaze)gazeDwell(uiHover,panelUI,_ut.x,_ut.y,dt);else gazeOff();
  for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08+(fg?fg.dwell*.1:0):1)}
  if(fg&&fg.poke&&uiHover){blip(760);uiTap()}}
 // un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
