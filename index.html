@@ -42,7 +42,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <ul>
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
-    <li><b>Drone</b> : bouton « Drone » dans le panneau (baissez la tête). Il décolle et vous voyez la vallée depuis le ciel ; il va là où vous regardez (vers le haut ou le bas pour monter ou descendre). Un toucher ou « Avancer » le lance ou l'arrête, la carte le déplace, « Atterrir » vous ramène au sol. En vol, baissez davantage la tête pour voir le panneau.</li>
+    <li><b>Drone</b> : bouton « Drone » dans le panneau (baissez la tête). Il décolle et vous voyez la vallée depuis le ciel ; il va dans la direction où vous regardez, sans changer d'altitude (on peut regarder le sol) ; « ▲ Monter » et « ▼ Descendre » changent l'altitude (en gardant le regard dessus, il continue). Un toucher ou « Avancer » le lance ou l'arrête, la carte le déplace, « Atterrir » vous ramène au sol. En vol, baissez davantage la tête pour voir le panneau.</li>
     <li><b>Sans les mains</b> : fixez un bouton du regard 1,5 s (un cercle se remplit) pour le valider ; sur la carte, fixez un endroit, un animal ou l'ascenseur pour vous y rendre.</li>
     <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
     <li><b>Marcher</b> : marchez sur place, en levant bien les pieds. Chaque pas vous fait avancer dans la direction où vous regardez. Arrêtez de piétiner pour vous arrêter.</li>
@@ -78,7 +78,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="28" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 28 · 23 décembre 2026</p>
+  <p id="ver" data-v="29" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 29 · 23 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -368,7 +368,7 @@ addEventListener('devicemotion',e=>{const a=e.accelerationIncludingGravity;if(!a
 const Y=new T.Vector3(0,1,0),xrP=new T.Vector3(),xrQ=new T.Quaternion();let xrOn=false;
 // mode pièce avec un écran resté vertical : vue tournée d'un quart de tour (90 = haut du téléphone à gauche)
 let xrRoll=0;const rollQ=new T.Quaternion(),rollZ=new T.Vector3(0,0,1),phoneX=new T.Vector3();
-const drone={on:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,climb:0,rot:0};
+const drone={on:false,ty:0,x:0,y:0,z:0,vx:0,vy:0,vz:0,climb:0,rot:0};
 const curX=()=>drone.on?drone.x:P.x,curZ=()=>drone.on?drone.z:P.z;
 function headOff(){return new T.Vector3(camera.position.x,0,camera.position.z).applyAxisAngle(Y,rig.rotation.y)}
 function recenter(tx=FIRE.x,tz=FIRE.z){ // regarde vers le feu de camp (ou un autre point), sans changer de place
@@ -464,7 +464,14 @@ const uiBtns=[makeBtn('Retour au feu',.25,.08),makeBtn('Carte',.25,.08),makeBtn(
 uiBtns[0].position.x=-.27;uiBtns[0].userData.act=()=>{if(drone.on){toggleWalk();return}if(teleport(FIRE.x+2.6,FIRE.z+1.5))faceTo(FIRE.x,FIRE.z)};
 uiBtns[1].position.x=0;uiBtns[1].userData.act=()=>openMap();
 uiBtns[2].position.x=.27;uiBtns[2].userData.act=()=>drone.on?droneLand():droneLaunch();
+uiBtns.push(makeBtn('▲ Monter',.25,.08),makeBtn('▼ Descendre',.25,.08));   // en vol seulement (2e rangée)
+uiBtns[3].position.set(-.135,-.05,0);uiBtns[3].userData.act=()=>droneAlt(+6);uiBtns[3].userData.repeat=true;
+uiBtns[4].position.set(.135,-.05,0);uiBtns[4].userData.act=()=>droneAlt(-6);uiBtns[4].userData.repeat=true;
+uiBtns[3].visible=uiBtns[4].visible=false;
 uiBtns.forEach(b=>panelUI.add(b));
+const shownBtns=()=>uiBtns.filter(b=>b.visible);
+function panelLayout(){const d=drone.on;uiBtns[3].visible=uiBtns[4].visible=d;for(let i=0;i<3;i++)uiBtns[i].position.y=d?.05:0;
+ panelBg.scale.y=d?1.75:1;panelBg.position.y=0}
 // carte : vue de dessus rendue à l'ouverture, nord en haut
 const MAP_E=54,MAP_S=.72;
 const mapRT=new T.WebGLRenderTarget(1024,1024,{minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true,anisotropy:4}),mapCam=new T.OrthographicCamera(-MAP_E,MAP_E,MAP_E,-MAP_E,1,300);
@@ -502,7 +509,7 @@ const fadeM=new T.Mesh(new T.PlaneGeometry(4,4),new T.MeshBasicMaterial({color:0
 let fadeT=0;
 const canLand=(x,z)=>Math.hypot(x,z)<BOUND-1&&!blocked(x,z)&&!isWet(x,z);
 function teleport(x,z){
- if(drone.on){if(Math.hypot(x,z)>BOUND-1){say('Trop loin');return false}const ho=xrOn?headOff():{x:0,z:0};drone.x=x-ho.x;drone.z=z-ho.z;drone.y=Math.max(drone.y,H(x,z)+12);
+ if(drone.on){if(Math.hypot(x,z)>BOUND-1){say('Trop loin');return false}const ho=xrOn?headOff():{x:0,z:0};drone.x=x-ho.x;drone.z=z-ho.z;drone.y=drone.ty=Math.max(drone.y,H(x,z)+12);
   drone.vx=drone.vz=drone.vy=0;P.walk=false;uiBtns[0].userData.label('Avancer');fadeT=1;fadeM.visible=true;closeMap();panelUI.visible=uiShown=false;return true}
  if(!canLand(x,z)){say('Endroit inaccessible');return false}
  const ho=xrOn?headOff():{x:0,z:0};P.x=x-ho.x;P.z=z-ho.z;P.walk=false;
@@ -537,7 +544,7 @@ function aimMap(p){const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
  aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
 // ---------- drone : on le pilote du regard, la vue est celle de sa caméra, dans le ciel ----------
 // « Drone » dans le panneau : il décolle de l'endroit où l'on est (on reste debout au sol, visible d'en haut).
-// Il va là où l'on regarde (regarder vers le haut ou le bas le fait monter ou descendre) ; un toucher, la manette,
+// Il va là où l'on regarde (l'altitude se règle avec « Monter » et « Descendre ») ; un toucher, la manette,
 // le bouton « Avancer » ou le regard fixé dessus l'arrête ou le relance. « Atterrir » ramène à son corps.
 const DRONE_V=7,DRONE_MIN=4,DRONE_MAX=40,DRONE_UP=22;
 const droneG=new T.Group(),bodyG=new T.Group();droneG.visible=bodyG.visible=false;scene.add(droneG,bodyG);
@@ -559,17 +566,20 @@ const droneProps=[];
 function droneLaunch(){if(inWater){say('Sortez de l\'eau pour lancer le drone');return}
  const ho=xrOn?headOff():{x:0,z:0};
  bodyG.position.set(P.x+ho.x,gy,P.z+ho.z);bodyG.rotation.y=Math.atan2(-fwd.x,-fwd.z);bodyG.visible=true;
- drone.on=true;drone.x=P.x;drone.z=P.z;drone.y=eyeY+.3;drone.vx=drone.vy=drone.vz=0;drone.climb=1;P.walk=false;
+ drone.on=true;drone.x=P.x;drone.z=P.z;drone.y=eyeY+.3;drone.ty=gy+DRONE_UP;drone.vx=drone.vy=drone.vz=0;drone.climb=1;P.walk=false;
  droneG.visible=true;scene.fog.density=FOGD*.55;panelUI.visible=uiShown=false;closeMap();
- uiBtns[0].userData.label('Avancer');uiBtns[2].userData.label('Atterrir');say('Drone : décollage');blip(500)}
+ uiBtns[0].userData.label('Avancer');uiBtns[2].userData.label('Atterrir');panelLayout();say('Drone : décollage');blip(500)}
 function droneLand(){drone.on=false;droneG.visible=bodyG.visible=false;P.walk=false;scene.fog.density=FOGD;
- uiBtns[0].userData.label('Retour au feu');uiBtns[2].userData.label('Drone');fadeT=1;fadeM.visible=true;panelUI.visible=uiShown=false;closeMap();say('Retour au sol');blip(400)}
+ uiBtns[0].userData.label('Retour au feu');uiBtns[2].userData.label('Drone');panelLayout();fadeT=1;fadeM.visible=true;panelUI.visible=uiShown=false;closeMap();say('Retour au sol');blip(400)}
+function droneAlt(d){drone.ty=Math.min(DRONE_MAX,Math.max(H(drone.x,drone.z)+DRONE_MIN,drone.ty+d));say('Altitude : '+Math.round(drone.ty-H(drone.x,drone.z))+' m')}
 function droneFly(dt,fwd,ax,ay){
  const f=_dv.set(fwd.x,0,fwd.z);if(f.lengthSq()<1e-4)f.set(-Math.sin(rig.rotation.y),0,-Math.cos(rig.rotation.y));f.normalize();
  const go=(P.walk?1:0)+ay,gr=Math.min(1,dt*2.5);
- let tx=(f.x*go-f.z*ax)*DRONE_V,tz=(f.z*go+f.x*ax)*DRONE_V,ty=P.walk?fwd.y*DRONE_V*.8:0;
+ let tx=(f.x*go-f.z*ax)*DRONE_V,tz=(f.z*go+f.x*ax)*DRONE_V;   // l'altitude ne dépend plus du regard : on peut regarder le sol
  const gnd=H(drone.x,drone.z);
- if(drone.climb){ty=6;if(drone.y>gnd+DRONE_UP){drone.climb=0;say('Touchez pour avancer')}}
+ if(drone.climb&&drone.y>gnd+DRONE_UP-.5){drone.climb=0;say('Touchez pour avancer')}
+ if(keys.KeyE||keys.PageUp)drone.ty+=8*dt;if(keys.KeyQ||keys.PageDown)drone.ty-=8*dt;
+ drone.ty=Math.min(DRONE_MAX,Math.max(gnd+DRONE_MIN,drone.ty));const ty=Math.max(-5,Math.min(5,(drone.ty-drone.y)*1.5));
  drone.vx+=(tx-drone.vx)*gr;drone.vz+=(tz-drone.vz)*gr;drone.vy+=(ty-drone.vy)*gr;
  let nx=drone.x+drone.vx*dt,nz=drone.z+drone.vz*dt;const r=Math.hypot(nx,nz);if(r>BOUND-1){nx*=(BOUND-1)/r;nz*=(BOUND-1)/r}
  drone.x=nx;drone.z=nz;drone.y=Math.min(DRONE_MAX,Math.max(H(nx,nz)+DRONE_MIN,DRONE_MIN,drone.y+drone.vy*dt))}
@@ -591,7 +601,7 @@ function gazeDwell(key,grp,lx,ly,dt){ // key : la cible visée ; lx,ly : point v
  gz.t=(performance.now()-gz.t0)/1000;const k=Math.min(1,gz.t/GAZE_T),step=Math.round(k*40);
  if(gzRing.parent!==grp)grp.add(gzRing);gzRing.position.set(lx,ly,.008);gzRing.visible=gz.t>.15;
  if(step!==gz.step){gz.step=step;gzRing.geometry.dispose();gzRing.geometry=new T.RingGeometry(.022,.03,40,1,Math.PI/2,-Math.max(.01,k)*Math.PI*2)}
- if(gz.t>=GAZE_T){gz.done=true;gzRing.visible=false;blip(760);uiTap()}}
+ if(gz.t>=GAZE_T){const rp=key.userData&&key.userData.repeat;gz.done=!rp;if(rp)gz.t0=performance.now()-(GAZE_T-.7)*1000;gzRing.visible=false;blip(760);uiTap()}}   // Monter / Descendre : on garde le regard, ça continue
 function updateUI(dt){
  camera.getWorldPosition(_uh);camera.getWorldDirection(_uf);uiHover=null;mapAim=null;
  if(fadeT>0){fadeT=Math.max(0,fadeT-1/24);fadeM.material.opacity=Math.min(1,fadeT*1.6);fadeM.visible=fadeT>0}
@@ -614,13 +624,13 @@ function updateUI(dt){
   mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);
   if(byFinger&&fg.poke){blip(760);uiTap()}return}
  // le panneau apparaît quand on regarde nettement vers le bas, disparaît quand on relève la tête
- if(!uiShown&&_uf.y<(drone.on?-.8:-.55)){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
- else if(uiShown&&_uf.y>(drone.on?-.55:-.3))uiShown=panelUI.visible=false;
+ if(!uiShown&&_uf.y<(drone.on?-.82:-.55)){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
+ else if(uiShown&&_uf.y>(drone.on?-.72:-.3))uiShown=panelUI.visible=false;
  if(!panelUI.visible){gazeOff();return}
  place(panelUI,.55,-.5);uiRay.set(_uh,_uf);
  const fg=fingerOn(panelUI,dt);
- if(fg)for(const b of uiBtns)if(Math.abs(fg.x-b.position.x)<.135&&Math.abs(fg.y-b.position.y)<.05)uiHover=b;
- let byGaze=false;if(!uiHover){const hit=uiRay.intersectObjects(uiBtns,false)[0];if(hit){uiHover=hit.object;byGaze=true;_ut.copy(hit.point);panelUI.worldToLocal(_ut)}}
+ if(fg)for(const b of shownBtns())if(Math.abs(fg.x-b.position.x)<.135&&Math.abs(fg.y-b.position.y)<.05)uiHover=b;
+ let byGaze=false;if(!uiHover){const hit=uiRay.intersectObjects(shownBtns(),false)[0];if(hit){uiHover=hit.object;byGaze=true;_ut.copy(hit.point);panelUI.worldToLocal(_ut)}}
  if(byGaze)gazeDwell(uiHover,panelUI,_ut.x,_ut.y,dt);else gazeOff();
  for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08+(fg?fg.dwell*.1:0):1)}
  if(fg&&fg.poke&&uiHover){blip(760);uiTap()}}
