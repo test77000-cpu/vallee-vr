@@ -43,7 +43,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
     <li><b>Cabanes dans les arbres</b> : trois grands arbres portent une cabane (maison sur la carte). Marchez jusqu'au pied de l'échelle : vous montez tout seul sur la plateforme, devant la porte. Pour redescendre, marchez jusqu'à l'ouverture du garde-corps, en haut de l'échelle.</li>
-    <li><b>Objets</b> : sur la souche près du départ. En mode pièce, pincez pour les prendre et les déplacer, ouvrez la main pour les lâcher ou les lancer. Au sol, marchez dedans pour leur donner un coup de pied.</li>
+    <li><b>Objets</b> : sur la souche près du départ. En mode pièce, pincez (ou fermez la main) pour les prendre et les déplacer, ouvrez la main pour les lâcher ou les lancer. Au sol, marchez dedans pour leur donner un coup de pied.</li>
     <li><b>Drone</b> : bouton « Drone » dans le panneau (baissez la tête). Il décolle et vous voyez la vallée depuis le ciel ; il va dans la direction où vous regardez, sans changer d'altitude (on peut regarder le sol) ; « ▲ Monter » et « ▼ Descendre » changent l'altitude (en gardant le regard dessus, il continue). Un toucher ou « Avancer » le lance ou l'arrête, la carte le déplace, « Atterrir » vous ramène au sol. En vol, baissez davantage la tête pour voir le panneau.</li>
     <li><b>Sans les mains</b> : fixez un bouton du regard 1,5 s (un cercle se remplit) pour le valider ; sur la carte, fixez un endroit, un animal ou l'ascenseur pour vous y rendre.</li>
     <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
@@ -80,7 +80,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="34" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 34 · 24 décembre 2026</p>
+  <p id="ver" data-v="35" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 35 · 25 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -1161,6 +1161,12 @@ function placeHand(H_,lm,wl,P,now){
  BONES.forEach(([a,b],k)=>{const A=H_.j[a].position,B=H_.j[b].position,m=H_.b[k];
   m.position.addVectors(A,B).multiplyScalar(.5);tv.subVectors(B,A);const len=tv.length();
   m.scale.set(.0075,len,.0075);if(len>1e-5)m.quaternion.setFromUnitVectors(Yv,tv.divideScalar(len))});
+ // pincement et poing mesurés sur les données de MediaPipe elles-mêmes (3D métrique et image), pas sur la main
+ // redessinée, dont la profondeur estimée déforme l'écart entre les doigts
+ const d3=(a,b)=>Math.hypot(wl[a].x-wl[b].x,wl[a].y-wl[b].y,wl[a].z-wl[b].z),d2=(a,b)=>Math.hypot(lm[a].x-lm[b].x,lm[a].y-lm[b].y);
+ const s3=Math.max(1e-4,d3(0,9)),s2=Math.max(1e-4,d2(0,9));
+ H_.rP=Math.min(d3(4,8)/s3,d2(4,8)/s2*1.1);
+ H_.rF=(d3(8,0)+d3(12,0)+d3(16,0)+d3(20,0))/4/s3;
  H_.wx=lm[0].x;H_.wy=lm[0].y;H_.init=true;H_.seen=now;H_.g.visible=true}
 // une main que la détection perd reste affichée 0,3 s
 const HAND_KEEP=300;
@@ -1232,11 +1238,12 @@ function interact(dt){
   st.spd=st.spd*.7+.3*(st.pv.lengthSq()?palm.distanceTo(st.pv)/Math.max(dt,.008):0);st.pv.copy(palm);
   if(palm.distanceTo(fireP)<.8&&fireBoost<.5){fireBoost=1;blip(180)}
   // pincement relatif à la taille de la main (insensible aux erreurs de distance)
-  H_.j[0].getWorldPosition(vt);const size=Math.max(.03,vt.distanceTo(palm)),r=pd/size;
+  H_.j[0].getWorldPosition(vt);const size=Math.max(.03,vt.distanceTo(palm)),r=H_.rP!=null?H_.rP:pd/size,fist=H_.rF!=null&&H_.rF<1.25;
+  // prendre : pincer (pouce contre index) ou fermer la main ; lâcher : ouvrir la main
   const was=st.pinch;
-  if(!was)st.pinch=r<.42;   // pincement un peu moins serré qu'avant pour prendre
-  else if(st.held>=0){st.openT=r>.55?st.openT+dt:0;st.pinch=st.openT<.15}   // en déplaçant la main, le pincement mesuré varie : on ne lâche que main bien ouverte
-  else st.pinch=r<.55;
+  if(!was)st.pinch=r<.42||fist;
+  else if(st.held>=0){st.openT=r>.55&&!fist?st.openT+dt:0;st.pinch=st.openT<.15}   // en déplaçant la main, la mesure varie : on ne lâche que main bien ouverte
+  else st.pinch=r<.55||fist;
   // objet visé : le plus proche de la direction tête -> main
   camera.getWorldPosition(head);ray.subVectors(st.pos,head).normalize();
   st.target=-1;if(st.held<0){let bd=1e9;items.forEach((it,i)=>{if(it.held>=0)return;vt.subVectors(it.m.position,head);const dist=vt.length();
