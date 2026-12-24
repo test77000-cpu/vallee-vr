@@ -42,6 +42,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   <ul>
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
+    <li><b>Cabanes dans les arbres</b> : trois grands arbres portent une cabane (maison sur la carte). Marchez jusqu'au pied de l'échelle : vous montez tout seul sur la plateforme, devant la porte. Pour redescendre, marchez jusqu'à l'ouverture du garde-corps, en haut de l'échelle.</li>
     <li><b>Drone</b> : bouton « Drone » dans le panneau (baissez la tête). Il décolle et vous voyez la vallée depuis le ciel ; il va dans la direction où vous regardez, sans changer d'altitude (on peut regarder le sol) ; « ▲ Monter » et « ▼ Descendre » changent l'altitude (en gardant le regard dessus, il continue). Un toucher ou « Avancer » le lance ou l'arrête, la carte le déplace, « Atterrir » vous ramène au sol. En vol, baissez davantage la tête pour voir le panneau.</li>
     <li><b>Sans les mains</b> : fixez un bouton du regard 1,5 s (un cercle se remplit) pour le valider ; sur la carte, fixez un endroit, un animal ou l'ascenseur pour vous y rendre.</li>
     <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
@@ -78,7 +79,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="29" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 29 · 23 décembre 2026</p>
+  <p id="ver" data-v="30" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 30 · 24 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -195,7 +196,7 @@ water.position.set(LAKE.x,0,LAKE.z);scene.add(water);const wp=water.geometry.att
 
 // collisions
 const obst=[];
-const free=(x,z,m)=>{if(Math.hypot(x,z)<4||Math.hypot(x-MOUND.x,z-MOUND.z)<7||Math.hypot(x-FIRE.x,z-FIRE.z)<5||Math.hypot(x-HILL.x,z-HILL.z)<8)return false;if(H(x,z)<.5)return false;return obst.every(o=>Math.hypot(o.x-x,o.z-z)>m)};
+const free=(x,z,m)=>{if(HOUSES.some(h=>Math.hypot(h.x-x,h.z-z)<5))return false;if(Math.hypot(x,z)<4||Math.hypot(x-MOUND.x,z-MOUND.z)<7||Math.hypot(x-FIRE.x,z-FIRE.z)<5||Math.hypot(x-HILL.x,z-HILL.z)<8)return false;if(H(x,z)<.5)return false;return obst.every(o=>Math.hypot(o.x-x,o.z-z)>m)};
 
 // emplacements gardés pour y mettre les modèles Blender (assets.glb)
 const PL={trees:[],rocks:[],bushes:[],old:[],logs:[],menhirs:[]};
@@ -218,6 +219,18 @@ function treeDens(x,z){const r=Math.hypot(x,z);let d=sm(38,47,r)*.9;
  const open=Math.min(sm(9,15,r),sm(4,8,Math.hypot(x-FIRE.x,z-FIRE.z)),sm(LAKE.r+3,LAKE.r+8,Math.hypot(x-LAKE.x,z-LAKE.z)),
   sm(10,15,Math.hypot(x-HILL.x,z-HILL.z)),sm(6,10,Math.hypot(x-MOUND.x,z-MOUND.z)));
  return d*open}
+// ---------- cabanes dans les arbres : emplacements (au bord de trois bosquets, sur un sol plat) ----------
+const HOUSES=[],DECK_H=4.2;
+for(const[gx,gz,gr]of[[-31,9,11],[26,16,10],[4,31,11]]){const d=Math.hypot(gx,gz),tx=gx-gx/d*gr*.6,tz=gz-gz/d*gr*.6;let best=null;
+ for(let r=0;r<12&&!best;r+=1)for(let k=0;k<16&&!best;k++){const x=tx+Math.cos(k/16*6.283)*r,z=tz+Math.sin(k/16*6.283)*r,y=H(x,z);
+  if(y<.8||Math.hypot(x,z)>BOUND-7||Math.hypot(x-LAKE.x,z-LAKE.z)<LAKE.r+6||Math.hypot(x-ELEV.x,z-ELEV.z)<9||Math.hypot(x-FIRE.x,z-FIRE.z)<9||Math.hypot(x-MOUND.x,z-MOUND.z)<9||Math.hypot(x-HILL.x,z-HILL.z)<11)continue;
+  let ok=true;for(let j=0;j<8&&ok;j++)if(Math.abs(H(x+Math.cos(j*.785)*3.4,z+Math.sin(j*.785)*3.4)-y)>1.1)ok=false;
+  if(ok)best={x,z}}
+ if(best){const a=Math.atan2(-best.x,-best.z);HOUSES.push({x:best.x,z:best.z,a,ca:Math.cos(a),sa:Math.sin(a),y:H(best.x,best.z)+DECK_H})}}
+// repère de la cabane : +z = côté de l'échelle (tourné vers le centre de la vallée)
+const hW=(h,lx,lz)=>({x:h.x+lx*h.ca+lz*h.sa,z:h.z-lx*h.sa+lz*h.ca});
+const hL=(h,x,z)=>{const dx=x-h.x,dz=z-h.z;return{x:dx*h.ca-dz*h.sa,z:dx*h.sa+dz*h.ca}};
+const LAD={x:1.4,z:2.45},ARRIVE={x:-.3,z:1.45};   // échelle (côté droit de la façade), arrivée devant la porte
 // arbres (instanciés)
 {const n=130,trunk=new T.InstancedMesh(new T.CylinderGeometry(.12,.2,1.4,6),new T.MeshLambertMaterial({color:0x6b4a32,flatShading:true}),n),
  leafA=new T.InstancedMesh(new T.ConeGeometry(1.2,2.4,7),new T.MeshLambertMaterial({color:0xffffff,flatShading:true}),n),
@@ -353,7 +366,7 @@ function say(t){hudX.clearRect(0,0,512,128);hudX.fillStyle='rgba(20,20,40,.7)';h
  hudX.fillStyle='#fff';hudX.font='bold 46px Trebuchet MS,sans-serif';hudX.textAlign='center';hudX.textBaseline='middle';hudX.fillText(t,256,66);hudT.needsUpdate=true;hudTime=2}
 
 // ---------- état du joueur ----------
-const P={x:0,z:0,walk:false,yaw:0,pitch:0,step:0},EYE=1.65,SPEED=1.7;
+const P={deck:null,x:0,z:0,walk:false,yaw:0,pitch:0,step:0},EYE=1.65,SPEED=1.7;
 let mode='menu',stereoOn=true,gyro=false,devQ=new T.Quaternion(),gotOri=false,wantRecenter=true;
 const zee=new T.Vector3(0,0,1),eu=new T.Euler(),q0=new T.Quaternion(),q1=new T.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
 const scrAngle=()=>(forced?landAngle:realAngle())*Math.PI/180; // en paysage forcé, la tête suit comme en paysage
@@ -437,11 +450,14 @@ addEventListener('resize',resize);
 
 // ---------- déplacement ----------
 const fwd=new T.Vector3();
-function blocked(x,z){if(Math.hypot(x,z)>BOUND)return true;const pr=scene.userData.pier;
+function blocked(x,z){if(P.deck){const l=hL(P.deck,x,z);   // sur la plateforme : garde-corps et murs de la cabane
+  if(l.z>1.95&&l.x>.95&&l.x<1.85)return false;          // ouverture de l'échelle
+  return Math.abs(l.x)>1.95||Math.abs(l.z)>1.95||Math.abs(l.x)<1.45&&l.z<.75&&l.z>-1.95}
+ if(Math.hypot(x,z)>BOUND)return true;const pr=scene.userData.pier;
  
  for(const o of obst)if(Math.hypot(o.x-x,o.z-z)<o.r+.35)return true;
  for(const a of window.ANIM||[])if(Math.hypot(a.x-x,a.z-z)<a.r+.35)return true;return false}
-function groundY(x,z){const pr=scene.userData.pier;if(x>pr.x0&&x<pr.x1&&z>pr.z0&&z<pr.z1)return Math.max(.52,H(x,z));return H(x,z)}
+function groundY(x,z){if(P.deck){const l=hL(P.deck,x,z);if(Math.abs(l.x)<2.2&&Math.abs(l.z)<2.2)return P.deck.y}const pr=scene.userData.pier;if(x>pr.x0&&x<pr.x1&&z>pr.z0&&z<pr.z1)return Math.max(.52,H(x,z));return H(x,z)}
 function move(dx,dz){const nx=P.x+dx,nz=P.z+dz;
  if(!blocked(nx,nz)){P.x=nx;P.z=nz;return true}
  if(!blocked(nx,P.z)){P.x=nx;return true}if(!blocked(P.x,nz)){P.z=nz;return true}return false}
@@ -487,6 +503,10 @@ const toMap=(x,z,o)=>o.set(x/MAP_E*MAP_S/2,-z/MAP_E*MAP_S/2,.002);
  {const px=(ELEV.x/MAP_E+1)/2*1024,py=(ELEV.z/MAP_E+1)/2*1024;g.fillStyle='#1a1420';g.fillRect(px-27,py-27,54,54);g.fillStyle='#f2b33d';g.fillRect(px-22,py-22,44,44);
   g.fillStyle='#2b3238';g.beginPath();g.moveTo(px,py-17);g.lineTo(px+10,py-3);g.lineTo(px-10,py-3);g.fill();g.beginPath();g.moveTo(px,py+17);g.lineTo(px+10,py+3);g.lineTo(px-10,py+3);g.fill();
   g.textAlign='right';lab('Ascenseur',ELEV.x+1.6,ELEV.z,62)}
+ g.textAlign='center';HOUSES.forEach(h=>{const px=(h.x/MAP_E+1)/2*1024,py=(h.z/MAP_E+1)/2*1024;
+  g.fillStyle='#1a1420';g.beginPath();g.moveTo(px,py-30);g.lineTo(px+28,py-4);g.lineTo(px+22,py-4);g.lineTo(px+22,py+24);g.lineTo(px-22,py+24);g.lineTo(px-22,py-4);g.lineTo(px-28,py-4);g.closePath();g.fill();
+  g.fillStyle='#c9783a';g.beginPath();g.moveTo(px,py-24);g.lineTo(px+20,py-5);g.lineTo(px-20,py-5);g.closePath();g.fill();g.fillStyle='#e8c28a';g.fillRect(px-16,py-4,32,24);g.fillStyle='#3a2416';g.fillRect(px-5,py+4,10,16);
+  lab('Cabane',h.x,h.z,64)})
  const t=new T.Mesh(new T.PlaneGeometry(MAP_S,MAP_S),uiMat({map:new T.CanvasTexture(c)}));t.position.z=.001;t.renderOrder=12;mapUI.add(t)}
 const meDot=new T.Mesh(new T.CircleGeometry(.012,24),uiMat({color:0x2f8cff}));meDot.renderOrder=13;mapUI.add(meDot);
 {const g=new T.BufferGeometry().setFromPoints([new T.Vector3(-.009,.009,0),new T.Vector3(.009,.009,0),new T.Vector3(0,.034,0)]);const d=new T.Mesh(g,uiMat({color:0x2f8cff,side:T.DoubleSide}));d.renderOrder=13;meDot.add(d)}
@@ -512,6 +532,7 @@ function teleport(x,z){
  if(drone.on){if(Math.hypot(x,z)>BOUND-1){say('Trop loin');return false}const ho=xrOn?headOff():{x:0,z:0};drone.x=x-ho.x;drone.z=z-ho.z;drone.y=drone.ty=Math.max(drone.y,H(x,z)+12);
   drone.vx=drone.vz=drone.vy=0;P.walk=false;uiBtns[0].userData.label('Avancer');fadeT=1;fadeM.visible=true;closeMap();panelUI.visible=uiShown=false;return true}
  if(!canLand(x,z)){say('Endroit inaccessible');return false}
+ P.deck=null;climb=null;
  const ho=xrOn?headOff():{x:0,z:0};P.x=x-ho.x;P.z=z-ho.z;P.walk=false;
  eyeY=groundY(x,z)+EYE;vy=0;inWater=false;fadeT=1;fadeM.visible=true;closeMap();panelUI.visible=uiShown=false;return true}
 // à chaque image : apparition du panneau, bouton ou endroit visé
@@ -534,7 +555,9 @@ function fingerOn(group,dt){let best=null;
   if(!best||c.poke&&!best.poke||!best.poke&&Math.abs(z)<Math.abs(best.z))best=c});
  return best}
 // endroit de la carte visé (par le regard ou le doigt) : un animal proche, sinon un point du terrain
-function aimMap(p){const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
+function aimMap(p){for(const h of HOUSES){const hx=h.x/MAP_E*MAP_S/2,hy=-h.z/MAP_E*MAP_S/2;
+  if(Math.hypot(p.x-hx,p.y-hy)<.03){aim.visible=true;aim.position.set(hx,hy,.004);aim.material.color.setHex(0xffcf3a);mapAim={house:h};return}}
+ const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
  if(Math.hypot(p.x-ex,p.y-ey)<.03){aim.visible=true;aim.position.set(ex,ey,.004);aim.material.color.setHex(0xffcf3a);mapAim={elev:true};return}
  let bi=-1,bd=.032;
  animDots.forEach((g,i)=>{const d=Math.hypot(g.position.x-p.x,g.position.y-p.y);if(d<bd){bd=d;bi=i}});
@@ -542,6 +565,60 @@ function aimMap(p){const ex=ELEV.x/MAP_E*MAP_S/2,ey=-ELEV.z/MAP_E*MAP_S/2;
   tg.visible=true;tg.position.set(g.position.x,g.position.y+.04,.006);mapAim={animal:a};return}
  const x=p.x/(MAP_S/2)*MAP_E,z=-p.y/(MAP_S/2)*MAP_E,ok=canLand(x,z);
  aim.visible=true;aim.position.set(p.x,p.y,.004);aim.material.color.setHex(ok?0xffcf3a:0xff4030);if(ok)mapAim={x,z}}
+// ---------- cabanes : arbre, plateforme, cabane, garde-corps, échelle ----------
+{const L=(c)=>new T.MeshLambertMaterial({color:c,flatShading:true});
+ const bark=L(0x5e4330),plank=L(0xa07448),plankD=L(0x7d5634),wall=L(0xb98a58),roofM=L(0x8c3b2a),dark=new T.MeshBasicMaterial({color:0x1b120c}),glass=new T.MeshBasicMaterial({color:0xffd98a});
+ const leafM=[0x3f6b2f,0x4c7a35,0x365e2a].map(L);
+ HOUSES.forEach((h,hi)=>{const g=new T.Group();g.position.set(h.x,H(h.x,h.z),h.z);g.rotation.y=h.a;scene.add(g);const D=DECK_H;
+  const bx=(w,ht,d,x,y,z,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,ht,d),m);o.position.set(x,y,z);g.add(o);return o};
+  const cy=(r0,r1,ht,x,y,z,m,s=8)=>{const o=new T.Mesh(new T.CylinderGeometry(r0,r1,ht,s),m);o.position.set(x,y,z);g.add(o);return o};
+  // le tronc traverse la cabane ; branches et feuillage au-dessus
+  cy(.38,.62,11,0,5.5-.6,0,bark,9);cy(.75,.9,.5,0,0,0,bark,9);
+  for(const[ax,az,ay]of[[1,.3,8.2],[-1,-.4,7.6],[.2,-1,8.8],[-.3,1,9.2]]){const b=cy(.08,.18,3,ax*1.2,ay,az*1.2,bark,6);b.rotation.set(az*.9,0,-ax*.9)}
+  for(const[lx,ly,lz,r]of[[0,10.2,0,3.2],[1.9,9,.6,2.4],[-1.8,9.3,-.5,2.5],[.4,9.2,-1.9,2.3],[-.5,8.9,1.8,2.2],[0,11.6,.2,2.1]]){
+   const o=new T.Mesh(new T.IcosahedronGeometry(r,1),leafM[(lx*7+lz*3+hi&0xff)%3|0]||leafM[0]);o.position.set(lx,ly,lz);o.scale.y=.8;g.add(o)}
+  // plateforme et poteaux
+  bx(4.4,.2,4.4,0,D-.1,0,plank);for(let i=-2;i<=2;i++)bx(.04,.02,4.4,i*.9,D+.005,0,plankD);
+  for(const[sx,sz]of[[1,1],[1,-1],[-1,1],[-1,-1]]){cy(.12,.14,D+1,sx*2,(D-1)/2,sz*2,plankD,6);const br=bx(.1,2.6,.1,sx*1.3,D-1.1,sz*1.3,plankD);br.rotation.set(sz*.6,0,-sx*.6)}
+  // garde-corps (ouvert à l'échelle)
+  const rail=(x0,z0,x1,z1)=>{const len=Math.hypot(x1-x0,z1-z0),r=bx(len,.07,.07,(x0+x1)/2,D+1,(z0+z1)/2,plank);r.rotation.y=-Math.atan2(z1-z0,x1-x0);
+   const r2=bx(len,.05,.05,(x0+x1)/2,D+.5,(z0+z1)/2,plank);r2.rotation.y=r.rotation.y;
+   for(let k=0;k<=Math.round(len/.9);k++){const t=k/Math.max(1,Math.round(len/.9));bx(.08,1,.08,x0+(x1-x0)*t,D+.5,z0+(z1-z0)*t,plankD)}};
+  rail(-2.15,-2.15,2.15,-2.15);rail(-2.15,-2.15,-2.15,2.15);rail(2.15,-2.15,2.15,2.15);rail(-2.15,2.15,.95,2.15);
+  // cabane (le tronc passe au milieu), porte face à l'arrivée, fenêtres éclairées
+  const hz=-.6;bx(2.9,2.2,2.6,0,D+1.1,hz,wall);
+  for(let k=0;k<6;k++)bx(2.92,.03,2.62,0,D+.2+k*.37,hz,plankD);
+  bx(.8,1.75,.04,-.3,D+.88,hz+1.31,dark);bx(.9,.08,.06,-.3,D+1.8,hz+1.32,plankD);
+  bx(.5,.45,.04,.85,D+1.35,hz+1.31,glass);bx(.04,.45,.5,1.46,D+1.35,hz,glass);bx(.04,.45,.5,-1.46,D+1.35,hz,glass);
+  const roof=new T.Mesh(new T.CylinderGeometry(.35,2.45,1.5,4,1),roofM);roof.rotation.y=Math.PI/4;roof.position.set(0,D+2.95,hz);roof.scale.z=1.05;g.add(roof);
+  // échelle : du sol jusqu'au-dessus de la plateforme
+  const lw=H(hW(h,LAD.x,LAD.z+.2).x,hW(h,LAD.x,LAD.z+.2).z)-g.position.y,top=D+1.1,lh=top-lw;
+  for(const sx of[-.28,.28])bx(.07,lh,.07,LAD.x+sx,lw+lh/2,LAD.z,plankD);
+  for(let y=lw+.3;y<top-.05;y+=.32)bx(.56,.05,.05,LAD.x,y,LAD.z,plank);
+  obst.push({x:h.x,z:h.z,r:.9});for(const[sx,sz]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const w=hW(h,sx*2,sz*2);obst.push({x:w.x,z:w.z,r:.2})}})}
+// montée : marcher jusqu'au pied de l'échelle ; descente : marcher jusqu'à l'ouverture du garde-corps
+let climb=null,climbArm=true;
+function climbStart(h,up){const ho=xrOn?headOff():{x:0,z:0},c={x:P.x+ho.x,z:P.z+ho.z,y:eyeY},g=H(hW(h,LAD.x,LAD.z+.6).x,hW(h,LAD.x,LAD.z+.6).z)+EYE,d=h.y+EYE;
+ const at=(lx,lz,y)=>{const w=hW(h,lx,lz);return{x:w.x,z:w.z,y}};
+ const pts=up?[c,at(LAD.x,LAD.z+.35,g),at(LAD.x,LAD.z+.35,d+.35),at(LAD.x,LAD.z-.55,d),at(ARRIVE.x,ARRIVE.z,d)]
+            :[c,at(LAD.x,LAD.z-.55,d),at(LAD.x,LAD.z+.35,d+.35),at(LAD.x,LAD.z+.35,g),at(LAD.x,LAD.z+1.3,g)];
+ const seg=[];for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];seg.push(Math.max(.15,Math.hypot(b.x-a.x,b.z-a.z)/1.3+Math.abs(b.y-a.y)/1.6))}
+ climb={h,up,pts,seg,i:0,t:0,rung:0};P.walk=false;panelUI.visible=uiShown=false;if(!up)P.deck=null;say(up?'Montée à la cabane':'Descente')}
+function climbStep(dt){const c=climb;c.t+=dt;c.rung+=dt;
+ while(c.i<c.seg.length&&c.t>=c.seg[c.i]){c.t-=c.seg[c.i];c.i++}
+ const ho=xrOn?headOff():{x:0,z:0};let p;
+ if(c.i>=c.seg.length){p=c.pts[c.pts.length-1];climb=null;if(c.up){P.deck=c.h;const dw=hW(c.h,-3,4);faceTo(dw.x,dw.z)/* regard vers la vallée, la cabane à côté */}else climbArm=false}
+ else{const a=c.pts[c.i],b=c.pts[c.i+1],k=sm(0,1,c.t/c.seg[c.i]);p={x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,z:a.z+(b.z-a.z)*k};
+  if(Math.abs(b.y-a.y)>.5&&c.rung>.32){c.rung=0;blip(260+Math.random()*60)}}
+ P.x=p.x-ho.x;P.z=p.z-ho.z;eyeY=p.y;vy=0;gy=eyeY-EYE}
+function houseCheck(){const ho=xrOn?headOff():{x:0,z:0},hx=P.x+ho.x,hz=P.z+ho.z;
+ if(P.deck){const l=hL(P.deck,hx,hz);
+  if(l.z>1.6&&l.x>.55&&l.x<1.95)return climbStart(P.deck,false);   // devant l'ouverture du garde-corps
+  if(Math.abs(l.x)>2.2||Math.abs(l.z)>2.2)P.deck=null;   // (mode pièce) sorti de la plateforme : on tombe
+  return}
+ let far=true;for(const h of HOUSES){const f=hW(h,LAD.x,LAD.z+.6),d=Math.hypot(hx-f.x,hz-f.z);if(d<1.4)far=false;
+  if(climbArm&&d<.75&&eyeY<h.y)return climbStart(h,true)}
+ if(far)climbArm=true}
 // ---------- drone : on le pilote du regard, la vue est celle de sa caméra, dans le ciel ----------
 // « Drone » dans le panneau : il décolle de l'endroit où l'on est (on reste debout au sol, visible d'en haut).
 // Il va là où l'on regarde (l'altitude se règle avec « Monter » et « Descendre ») ; un toucher, la manette,
@@ -619,7 +696,7 @@ function updateUI(dt){
    if(hit)_ut.copy(hit.point),mapUI.worldToLocal(_ut)}
   if(pt&&!uiHover)aimMap(pt);else aim.visible=false;
   if(byFinger||!(uiHover||mapAim))gazeOff();   // le regard seul : bouton Fermer, ascenseur, animal ou endroit fixé 1,5 s
-  else gazeDwell(uiHover||(mapAim.elev?'elev':mapAim.animal?mapAim.animal:'pt'),mapUI,uiHover?uiHover.position.x+.07:_ut.x,uiHover?uiHover.position.y:_ut.y,dt);
+  else gazeDwell(uiHover||(mapAim.house?mapAim.house:mapAim.elev?'elev':mapAim.animal?mapAim.animal:'pt'),mapUI,uiHover?uiHover.position.x+.07:_ut.x,uiHover?uiHover.position.y:_ut.y,dt);
   aim.scale.setScalar(byFinger&&pt?1+fg.dwell*.8:1);
   mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);
   if(byFinger&&fg.poke){blip(760);uiTap()}return}
@@ -635,7 +712,7 @@ function updateUI(dt){
  for(const b of uiBtns){b.material.color.setHex(b===uiHover?BTN_ON:BTN_OFF);b.scale.setScalar(b===uiHover?1.08+(fg?fg.dwell*.1:0):1)}
  if(fg&&fg.poke&&uiHover){blip(760);uiTap()}}
 // un toucher : agit sur le bouton ou l'endroit de la carte visé (renvoie true), sinon on marche ou on s'arrête
-function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim&&mapAim.elev){if(teleport(ELEV.x+ELEV.nx*3.5,ELEV.z+ELEV.nz*3.5))faceTo(ELEV.x,ELEV.z)}else if(mapAim&&mapAim.animal)teleportNear(mapAim.animal);else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
+function uiTap(){if(mapUI.visible){if(uiHover)uiHover.userData.act();else if(mapAim&&mapAim.house){const h=mapAim.house,f=hW(h,LAD.x,LAD.z+2.6);if(drone.on){if(teleport(h.x+(f.x-h.x)*3,h.z+(f.z-h.z)*3))faceTo(h.x,h.z)}else if(teleport(f.x,f.z)){climbArm=true;faceTo(h.x,h.z)}}else if(mapAim&&mapAim.elev){if(teleport(ELEV.x+ELEV.nx*3.5,ELEV.z+ELEV.nz*3.5))faceTo(ELEV.x,ELEV.z)}else if(mapAim&&mapAim.animal)teleportNear(mapAim.animal);else if(mapAim)teleport(mapAim.x,mapAim.z);return true}
  if(panelUI.visible&&uiHover){uiHover.userData.act();return true}return false}
 
 
@@ -955,17 +1032,17 @@ function tick(w,h){
   for(const g of pads){if(!g)continue;const pr=g.buttons.some(b=>b.pressed);if(pr&&!padPrev)toggleWalk();padPrev=pr;
    if(Math.abs(g.axes[1])>.3)ay=-g.axes[1];if(Math.abs(g.axes[0])>.3)ax=g.axes[0]}
   if(keys.KeyW||keys.ArrowUp)ay=1;if(keys.KeyS||keys.ArrowDown)ay=-1;if(keys.KeyA||keys.ArrowLeft)ax=-1;if(keys.KeyD||keys.ArrowRight)ax=1;
-  if(drone.on)droneFly(dt,fwd,ax,ay);else{
+  if(drone.on)droneFly(dt,fwd,ax,ay);else if(climb)climbStep(dt);else{
   const f=new T.Vector3(fwd.x,0,fwd.z);if(f.lengthSq()<1e-4)f.set(-Math.sin(rig.rotation.y),0,-Math.cos(rig.rotation.y));f.normalize();
   const r=new T.Vector3(-f.z,0,f.x);let mv=new T.Vector3();
   stepSpeed+=((!xrOn&&performance.now()-lastStep<700?1:0)-stepSpeed)*Math.min(1,dt*6);
   const sp=Math.max(P.walk&&pitch>-.9?1:0,stepSpeed);
   mv.addScaledVector(f,sp+ay).addScaledVector(r,ax);
-  const L=diveT>0?0:mv.length();if(L>.01){mv.multiplyScalar(Math.min(L,1)/L*SPEED*(inWater?.55:1)*dt);if(move(mv.x,mv.z))P.step+=dt*7*Math.min(L,1)}}
+  const L=diveT>0?0:mv.length();if(L>.01){mv.multiplyScalar(Math.min(L,1)/L*SPEED*(inWater?.55:1)*dt);if(move(mv.x,mv.z))P.step+=dt*7*Math.min(L,1)}houseCheck()}
  }
  const ho=xrOn?headOff():{x:0,z:0};
  if(drone.on){rig.position.set(drone.x,drone.y,drone.z);droneShow(dt,ho)}
- else{waterStep(dt,P.x+ho.x,P.z+ho.z);rig.position.set(P.x,eyeY+(xrOn||inWater?0:Math.sin(P.step)*.025),P.z)}
+ else{if(!climb)waterStep(dt,P.x+ho.x,P.z+ho.z);rig.position.set(P.x,eyeY+(xrOn||inWater?0:Math.sin(P.step)*.025),P.z)}
  rig.updateMatrixWorld(true);interact(dt);safety(dt);updateUI(dt);
  if(hudTime>0){hudTime-=dt;hud.material.opacity=Math.min(1,hudTime*2)}
  // animations
