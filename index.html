@@ -79,7 +79,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="30" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 30 · 24 décembre 2026</p>
+  <p id="ver" data-v="31" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 31 · 24 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -679,6 +679,9 @@ function gazeDwell(key,grp,lx,ly,dt){ // key : la cible visée ; lx,ly : point v
  if(gzRing.parent!==grp)grp.add(gzRing);gzRing.position.set(lx,ly,.008);gzRing.visible=gz.t>.15;
  if(step!==gz.step){gz.step=step;gzRing.geometry.dispose();gzRing.geometry=new T.RingGeometry(.022,.03,40,1,Math.PI/2,-Math.max(.01,k)*Math.PI*2)}
  if(gz.t>=GAZE_T){const rp=key.userData&&key.userData.repeat;gz.done=!rp;if(rp)gz.t0=performance.now()-(GAZE_T-.7)*1000;gzRing.visible=false;blip(760);uiTap()}}   // Monter / Descendre : on garde le regard, ça continue
+function handsBusy(){if(!xrOn)return false;if(items.some(it=>it.held>=0))return true;
+ if(!hands[0].g.visible&&!hands[1].g.visible)return false;
+ return items.some(it=>Math.hypot(it.m.position.x-_uh.x,it.m.position.z-_uh.z)<1.6)}
 function updateUI(dt){
  camera.getWorldPosition(_uh);camera.getWorldDirection(_uf);uiHover=null;mapAim=null;
  if(fadeT>0){fadeT=Math.max(0,fadeT-1/24);fadeM.material.opacity=Math.min(1,fadeT*1.6);fadeM.visible=fadeT>0}
@@ -701,7 +704,11 @@ function updateUI(dt){
   mapClose.material.color.setHex(uiHover===mapClose?BTN_ON:BTN_OFF);
   if(byFinger&&fg.poke){blip(760);uiTap()}return}
  // le panneau apparaît quand on regarde nettement vers le bas, disparaît quand on relève la tête
- if(!uiShown&&_uf.y<(drone.on?-.82:-.55)){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
+ // mains occupées (un objet tenu, ou une main visible près des objets à attraper) : pas de panneau,
+ // sinon il s'interpose devant les objets posés sur la souche et le doigt y appuie par erreur
+ if(handsBusy()){if(panelUI.visible){uiShown=panelUI.visible=false;gazeOff()}return}
+ const nearIt=xrOn&&items.some(it=>Math.hypot(it.m.position.x-_uh.x,it.m.position.z-_uh.z)<1.6);   // près des objets : regarder la souche ne sort pas le panneau
+ if(!uiShown&&_uf.y<(drone.on||nearIt?-.82:-.55)){uiShown=panelUI.visible=true;uiYaw=Math.atan2(_uf.x,_uf.z)}
  else if(uiShown&&_uf.y>(drone.on?-.72:-.3))uiShown=panelUI.visible=false;
  if(!panelUI.visible){gazeOff();return}
  place(panelUI,.55,-.5);uiRay.set(_uh,_uf);
