@@ -80,7 +80,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="33" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 33 · 24 décembre 2026</p>
+  <p id="ver" data-v="34" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 34 · 24 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -1234,15 +1234,16 @@ function interact(dt){
   // pincement relatif à la taille de la main (insensible aux erreurs de distance)
   H_.j[0].getWorldPosition(vt);const size=Math.max(.03,vt.distanceTo(palm)),r=pd/size;
   const was=st.pinch;
-  if(!was)st.pinch=r<.33;
+  if(!was)st.pinch=r<.42;   // pincement un peu moins serré qu'avant pour prendre
   else if(st.held>=0){st.openT=r>.55?st.openT+dt:0;st.pinch=st.openT<.15}   // en déplaçant la main, le pincement mesuré varie : on ne lâche que main bien ouverte
   else st.pinch=r<.55;
   // objet visé : le plus proche de la direction tête -> main
   camera.getWorldPosition(head);ray.subVectors(st.pos,head).normalize();
   st.target=-1;if(st.held<0){let bd=1e9;items.forEach((it,i)=>{if(it.held>=0)return;vt.subVectors(it.m.position,head);const dist=vt.length();
    const ang=Math.acos(Math.min(1,vt.dot(ray)/dist)),d3=it.m.position.distanceTo(st.pos);
-   if(dist<2.2&&(ang<.2||d3<.25)){const sc=ang+d3*.5;if(sc<bd){bd=sc;st.target=i}}})}
-  if(st.pinch&&!was&&st.target>=0){const it=items[st.target];st.held=st.target;it.held=h;it.off.subVectors(it.m.position,st.pos);it.hv.set(0,0,0);blip(700)}
+   if(dist<2.2&&(ang<.26||d3<.32)){const sc=ang+d3*.5;if(sc<bd){bd=sc;st.target=i}}})}
+  // prendre : en pinçant près de l'objet, ou en arrivant sur l'objet avec les doigts déjà pincés
+  if(st.pinch&&st.held<0&&st.target>=0&&(!was||items[st.target].m.position.distanceTo(st.pos)<.12)){const it=items[st.target];st.held=st.target;it.held=h;it.off.subVectors(it.m.position,st.pos);it.hv.set(0,0,0);blip(700)}
   if(!st.pinch&&was&&st.held>=0)release(st);
   if(st.held>=0&&st.lost){st.lost=false;const it=items[st.held];it.off.subVectors(it.m.position,st.pos)}
   if(st.held>=0){const it=items[st.held];it.off.multiplyScalar(Math.max(0,1-dt*6));vt.addVectors(st.pos,it.off);
