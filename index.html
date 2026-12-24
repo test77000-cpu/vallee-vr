@@ -43,6 +43,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
     <li><b>Regarder</b> : tournez simplement la tête.</li>
     <li><b>Se téléporter</b> : baissez la tête, un panneau apparaît. Visez « Carte » du regard (le bouton devient jaune) et touchez l'écran ; sur la carte, visez un endroit (anneau jaune) ou un animal (point de couleur, il suit l'animal en direct) et touchez l'écran : vous arrivez à côté de lui, tourné vers lui. « Retour au feu » vous ramène au campement.</li>
     <li><b>Cabanes dans les arbres</b> : trois grands arbres portent une cabane (maison sur la carte). Marchez jusqu'au pied de l'échelle : vous montez tout seul sur la plateforme, devant la porte. Pour redescendre, marchez jusqu'à l'ouverture du garde-corps, en haut de l'échelle.</li>
+    <li><b>Objets</b> : sur la souche près du départ. En mode pièce, pincez pour les prendre et les déplacer, ouvrez la main pour les lâcher ou les lancer. Au sol, marchez dedans pour leur donner un coup de pied.</li>
     <li><b>Drone</b> : bouton « Drone » dans le panneau (baissez la tête). Il décolle et vous voyez la vallée depuis le ciel ; il va dans la direction où vous regardez, sans changer d'altitude (on peut regarder le sol) ; « ▲ Monter » et « ▼ Descendre » changent l'altitude (en gardant le regard dessus, il continue). Un toucher ou « Avancer » le lance ou l'arrête, la carte le déplace, « Atterrir » vous ramène au sol. En vol, baissez davantage la tête pour voir le panneau.</li>
     <li><b>Sans les mains</b> : fixez un bouton du regard 1,5 s (un cercle se remplit) pour le valider ; sur la carte, fixez un endroit, un animal ou l'ascenseur pour vous y rendre.</li>
     <li><b>Ascenseur</b> : au bord est de la vallée (carré jaune sur la carte), une cabine d'ascenseur ramène au 3e étage de la tour du jeu Quartier VR. Approchez-vous, les portes s'ouvrent : entrez.</li>
@@ -79,7 +80,7 @@ button{font:inherit;font-weight:700;border:0;border-radius:999px;padding:14px 28
   </div>
   <p id="msg">Mettez le téléphone à l'horizontale avant de l'insérer dans le casque.</p>
   <!-- numéro de version : l'augmenter à chaque mise en ligne -->
-  <p id="ver" data-v="31" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 31 · 24 décembre 2026</p>
+  <p id="ver" data-v="32" style="font-size:13px;color:#4a2638;font-weight:700;margin-top:4px">Version 32 · 24 décembre 2026</p>
 </div>
 <script>
 // Mise à jour automatique : le navigateur garde la page jusqu'à 10 min en cache.
@@ -1199,7 +1200,7 @@ const STUMP={x:0,z:-.85},stumpTop=H(STUMP.x,STUMP.z)+1.0;
 {const m=new T.Mesh(new T.CylinderGeometry(.3,.38,1.15,9),new T.MeshLambertMaterial({color:0x7a5236,flatShading:true}));m.position.set(STUMP.x,stumpTop-.575,STUMP.z);scene.add(m);
  const top=new T.Mesh(new T.CylinderGeometry(.29,.29,.02,9),new T.MeshLambertMaterial({color:0xd9b98a,flatShading:true}));top.position.set(STUMP.x,stumpTop,STUMP.z);scene.add(top);obst.push({x:STUMP.x,z:STUMP.z,r:.35})}
 const items=[];
-function addItem(m,r,dx,dz){m.position.set(STUMP.x+dx,stumpTop+r,STUMP.z+dz);scene.add(m);items.push({m,r,v:new T.Vector3(),hv:new T.Vector3(),off:new T.Vector3(),held:-1})}
+function addItem(m,r,dx,dz){m.position.set(STUMP.x+dx,stumpTop+r,STUMP.z+dz);scene.add(m);items.push({m,r,v:new T.Vector3(),hv:new T.Vector3(),off:new T.Vector3(),held:-1,kick:0})}
 [[0x6ff3ff,-.15,.08],[0xff6fd8,.0,.15],[0xffd84a,.15,.05]].forEach(([c,dx,dz])=>{
  const m=new T.Mesh(new T.IcosahedronGeometry(.05,2),new T.MeshBasicMaterial({color:c}));
  const halo=new T.Sprite(new T.SpriteMaterial({map:dot,color:c,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));halo.scale.setScalar(.25);m.add(halo);addItem(m,.05,dx,dz)});
@@ -1215,12 +1216,16 @@ function itemGround(x,z){if(Math.hypot(x-STUMP.x,z-STUMP.z)<.3)return stumpTop;c
 let actx=null;
 function blip(f){if(!actx)return;try{const t0=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();o.frequency.setValueAtTime(f,t0);o.frequency.exponentialRampToValueAtTime(f*1.5,t0+.08);
  g.gain.setValueAtTime(.12,t0);g.gain.exponentialRampToValueAtTime(.001,t0+.15);o.connect(g).connect(actx.destination);o.start();o.stop(t0+.16)}catch(e){}}
-const hs=[0,1].map(()=>({pinch:false,held:-1,pos:new T.Vector3(),palm:new T.Vector3(),pv:new T.Vector3(),spd:0,target:-1})),head=new T.Vector3(),ray=new T.Vector3(),va=new T.Vector3(),vb=new T.Vector3(),vt=new T.Vector3(),fireP=new T.Vector3();
-function release(st){const it=items[st.held];if(it){it.v.copy(it.hv).clampLength(0,9);it.held=-1}st.held=-1;blip(420)}
+const kickH=new T.Vector3(),kickP=new T.Vector3(),kickV=new T.Vector3();let kickOk=false;
+const hs=[0,1].map(()=>({openT:0,lostT:0,lost:false,pinch:false,held:-1,pos:new T.Vector3(),palm:new T.Vector3(),pv:new T.Vector3(),spd:0,target:-1})),head=new T.Vector3(),ray=new T.Vector3(),va=new T.Vector3(),vb=new T.Vector3(),vt=new T.Vector3(),fireP=new T.Vector3();
+function release(st){st.openT=st.lostT=0;st.lost=false;const it=items[st.held];if(it){it.v.copy(it.hv).clampLength(0,9);it.held=-1}st.held=-1;blip(420)}
 function interact(dt){
  palms.length=0;fireP.set(FIRE.x,fireY+.6,FIRE.z);
  for(let h=0;h<2;h++){const H_=hands[h],st=hs[h];
-  if(!xrOn||!H_.g.visible){if(st.held>=0)release(st);st.pinch=false;st.target=-1;st.pv.set(0,0,0);st.spd=0;continue}
+  if(!xrOn||!H_.g.visible){   // main perdue de vue (mouvement rapide, bord de l'image) : l'objet attend 1 s avant de tomber
+   if(st.held>=0&&xrOn){st.lostT+=dt;st.lost=true;items[st.held].hv.set(0,0,0);if(st.lostT<1)continue;release(st)}
+   else if(st.held>=0)release(st);st.pinch=false;st.target=-1;st.pv.set(0,0,0);st.spd=0;continue}
+  st.lostT=0;
   H_.j[4].getWorldPosition(va);H_.j[8].getWorldPosition(vb);const pd=va.distanceTo(vb);st.pos.addVectors(va,vb).multiplyScalar(.5);
   const palm=new T.Vector3();H_.j[9].getWorldPosition(palm);palms.push(palm);
   // vitesse de la main (pour distinguer une tape d'une approche)
@@ -1228,7 +1233,10 @@ function interact(dt){
   if(palm.distanceTo(fireP)<.8&&fireBoost<.5){fireBoost=1;blip(180)}
   // pincement relatif à la taille de la main (insensible aux erreurs de distance)
   H_.j[0].getWorldPosition(vt);const size=Math.max(.03,vt.distanceTo(palm)),r=pd/size;
-  const was=st.pinch;st.pinch=was?r<.55:r<.33;
+  const was=st.pinch;
+  if(!was)st.pinch=r<.33;
+  else if(st.held>=0){st.openT=r>.7?st.openT+dt:0;st.pinch=st.openT<.25}   // en déplaçant la main, le pincement mesuré varie : on ne lâche que main bien ouverte
+  else st.pinch=r<.55;
   // objet visé : le plus proche de la direction tête -> main
   camera.getWorldPosition(head);ray.subVectors(st.pos,head).normalize();
   st.target=-1;if(st.held<0){let bd=1e9;items.forEach((it,i)=>{if(it.held>=0)return;vt.subVectors(it.m.position,head);const dist=vt.length();
@@ -1236,6 +1244,7 @@ function interact(dt){
    if(dist<2.2&&(ang<.2||d3<.25)){const sc=ang+d3*.5;if(sc<bd){bd=sc;st.target=i}}})}
   if(st.pinch&&!was&&st.target>=0){const it=items[st.target];st.held=st.target;it.held=h;it.off.subVectors(it.m.position,st.pos);it.hv.set(0,0,0);blip(700)}
   if(!st.pinch&&was&&st.held>=0)release(st);
+  if(st.held>=0&&st.lost){st.lost=false;const it=items[st.held];it.off.subVectors(it.m.position,st.pos)}
   if(st.held>=0){const it=items[st.held];it.off.multiplyScalar(Math.max(0,1-dt*6));vt.addVectors(st.pos,it.off);
    it.hv.lerp(va.subVectors(vt,it.m.position).divideScalar(Math.max(dt,.008)),.35);it.m.position.copy(vt);it.v.set(0,0,0)}
   // tape rapide : pousse les objets touchés
@@ -1245,6 +1254,14 @@ function interact(dt){
  }
  // objet visé : légèrement agrandi
  items.forEach((it,i)=>{const on=hs[0].target===i||hs[1].target===i||it.held>=0;const k=on?1.18:1;it.m.scale.setScalar(it.m.scale.x+(k-it.m.scale.x)*.25)});
+ // coup de pied : en marchant (ou en avançant pour de vrai) contre un objet posé au sol, on l'envoie devant soi
+ camera.getWorldPosition(kickH);
+ if(kickOk&&dt>0){kickV.x+=((kickH.x-kickP.x)/dt-kickV.x)*Math.min(1,dt*10);kickV.z+=((kickH.z-kickP.z)/dt-kickV.z)*Math.min(1,dt*10)}
+ kickOk=!drone.on&&!climb;kickP.copy(kickH);const ksp=Math.hypot(kickV.x,kickV.z);
+ if(kickOk&&ksp>.35&&ksp<8)for(const it of items){if(it.held>=0||it.kick>0)continue;const p=it.m.position;
+  if(p.y-it.r>itemGround(p.x,p.z)+.1)continue;const dx=p.x-kickH.x,dz=p.z-kickH.z,d=Math.hypot(dx,dz);
+  if(d<it.r+.32&&dx*kickV.x+dz*kickV.z>0){const k=1.6+ksp*1.4;it.v.set(kickV.x/ksp*k*.7+dx/d*k*.5,2.2+ksp*.9,kickV.z/ksp*k*.7+dz/d*k*.5);it.kick=.5;blip(150)}}
+ for(const it of items)if(it.kick>0)it.kick-=dt;
  // physique des objets libres
  for(const it of items){if(it.held>=0)continue;const p=it.m.position;
   it.v.y-=9.8*dt;it.v.multiplyScalar(.998);p.addScaledVector(it.v,dt);
